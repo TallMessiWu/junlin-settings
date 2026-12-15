@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { syncSubagents } from './subagents-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const agent = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
@@ -47,6 +48,7 @@ const modules = {
   long: ['openai-long-context.json'],
   usage: ['pi-usage.json'],
   footer: null,
+  agent: null,
 };
 
 function plan(name) {
@@ -77,24 +79,32 @@ function apply({ path, before, after }) {
   if (stat && !stat.isFile()) throw Error('目标不是普通文件，请人工处理');
   const tmp = path + '.' + randomUUID();
   try {
-    writeFileSync(tmp, after, { flag: 'wx', mode: stat?.mode ?? 0o600 });
+    if (after !== null) writeFileSync(tmp, after, { flag: 'wx', mode: stat?.mode ?? 0o600 });
     if ((existsSync(path) ? read(path) : null) !== before) throw Error('配置已发生变化，请重新检查');
-    renameSync(tmp, path);
+    if (after === null) rmSync(path);
+    else renameSync(tmp, path);
   } finally {
     rmSync(tmp, { force: true });
   }
 }
 
 const args = process.argv.slice(2);
-const write = args[0] === '--apply';
-const selected = write ? args.slice(1) : args;
+const rollback = args.length === 2 && args[0] === '--rollback' && args[1] === 'agent';
+const write = rollback || args[0] === '--apply';
+const confirm = write && args.length === 3 && args[1] === 'agent' && args[2] === '--confirm';
+const selected = confirm ? ['agent'] : write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
-  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer]');
+  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer|agent]');
+  console.error('node sync.mjs --apply agent [--confirm] | --rollback agent');
   process.exit(2);
 }
 console.log(write ? '写入单个模块：' : '只读预览：', agent);
 for (const name of selected.length ? selected : Object.keys(modules)) {
   try {
+    if (name === 'agent') {
+      syncSubagents(agent, { write, confirm, rollback, apply });
+      continue;
+    }
     const change = plan(name);
     console.log(name, change ? change.changes.join(', ') : '已一致');
     if (!write || !change) continue;

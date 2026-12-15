@@ -70,6 +70,7 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 
 | 模块 | 内容 | 前提 |
 | --- | --- | --- |
+| `agent` | 只将 `subagents.json` 的 `toolDescriptionMode` 设为 `compact` | 标准 npm 布局，`@tintinweb/pi-subagents@0.27.0`，见下文 |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
 | `style` | `config/pi-cc-extensions.json`，含 Diff、折叠、双行 Footer、Nerd Font | 已安装 CC Style |
@@ -78,6 +79,24 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | `usage` | 启用 Codex 辅助查询 ChatGPT 套餐额度 | `@narumitw/pi-usage`，用户确认两个登录为同一账号和 workspace 后才可运行 `CONFIRM_SAME_WORKSPACE=yes node sync.mjs --apply usage` |
 
 参考环境：Pi 1.10.0、CC Style 1.0.27、Pi Usage 0.71.3、OpenAI Long Context 0.8.0。不要为套补丁而降级。这里不存认证文件、聊天记录或整份 settings.json。
+
+### Agent 精简与回退
+
+在**目标项目目录**调用本仓脚本，核对本机 Pi 根、版本及项目覆盖。默认根为 `~/.pi/agent`，可指定 `PI_CODING_AGENT_DIR`；该插件不使用 XDG。`<当前目录>/.pi/subagents.json` 同名字段优先，脚本只读它；即使项目覆盖，应用仍会改变其他项目使用的用户默认值。
+
+```sh
+# SYNC 指向本仓 sync.mjs 的绝对路径
+node "$SYNC" agent                     # 只读预览；无配置时默认 full
+node "$SYNC" --apply agent             # 只改用户描述模式
+node "$SYNC" --apply agent --confirm   # 仅当明确要替换 custom 时使用
+node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移除新增字段
+```
+
+缺包、缺入口或版本未知时先人工核对安装，不自动安装或降级。损坏的 JSON、未知模式或链接请先人工处理。不要和 Pi 设置编辑并行写入。应用前仅在用户根创建 `.agent-compact.rollback.json`（0600，原模式及配置文件是否为新建），不要分享或提交。重复应用不刷新记录。回退保留其他后续编辑；同字段已变或有遗留记录时停止，人工对照后再处理。
+
+**新开会话**验证。compact 精简类型列表与委派说明，不改参数，也不增加搜索步骤。包存在不代表已启用；请核对禁用规则和实际工具列表。离线用可信的解包目录（带 `dist`，可解析 Pi 1.10.0 及依赖）运行 `SUBAGENTS_FIXTURE=包目录 node --test agent.test.mjs`：隔离新进程对照 full/compact，验证描述变短、参数一致、Agent 和 `get_subagent_result` 已注册，前台显式调用只请求一次模拟 Provider 并返回结果。未提供目录时跳过该项。
+
+自主委派可能减少，未用真实模型验证。自愿实测时固定模型、插件、项目和任务，分别在 full 与 compact 的新会话重复普通问题、明确要求委派和不点名工具的跨文件调查；比较首轮输入、主动委派次数、显式调用成功率及结果是否取回。只分享脱敏汇总；若可达性下降就回退。
 
 ## 从 fork 切回原版
 
@@ -110,4 +129,4 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
 
-本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。
+本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs agent.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。
