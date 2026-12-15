@@ -35,7 +35,7 @@ node --test test.mjs piup.test.mjs agent.test.mjs rpiv-sync.test.mjs rpiv-tools.
 
 `import { requestReplay } from './scripts/request-replay.mjs'`。每个新会话创建一个 `capture = requestReplay(item => item.type === 'declaration' && item.name)`，按实际声明格式提供稳定的唯一标识选择器。模拟 Provider 每次收到最终请求就调用 `capture({ provider, model, cacheKey, system, rules, tools, input })`。传完整 JSON 值及其他固定头字段，不排序、不删规则；`input` 是按发送顺序排列的全部历史项（含增量声明、调用和结果），固定工具表放 `tools`。显式无值用 `null`；不能观测时标未验证。比较相邻请求的固定头和每个既有项的 JSON 序列化，不是原始 HTTP 字节或服务端命中证明。
 
-无激活和多轮后中途激活都要继续多轮，另断言预期声明首次出现的位置及次数。重载、恢复、任务完成不得重置比较器。只有确实压缩、显式撤权、切换 Provider 才传第二参数 `compaction`、`revoke`、`provider-change`，记下返回的 epoch（跨界不比较，不能计为命中）。负对照改写早期指令或顺序必须失败。这里只测回放器，未实现动态模块；后续需接真实扩展，能力未知或前缀不稳时保留原生暴露，不推广。
+无激活和多轮后中途激活都要继续多轮，另断言预期声明首次出现的位置及次数。重载、恢复、任务完成不得重置比较器。只有确实压缩、显式撤权、切换 Provider 才传第二参数 `compaction`、`revoke`、`provider-change`，记下返回的 epoch（跨界不比较，不能计为命中）。负对照改写早期指令或顺序必须失败。`context.test.mjs` 只测回放器；[联合回归](README.md#增量工具联合回归)接入 Fusion 与 Goal 两个扩展，可选真实 Pi Responses 序列化。能力未知或前缀不稳时保留原生暴露，不推广。
 
 ## 真实对照：仅自愿，可能收费
 

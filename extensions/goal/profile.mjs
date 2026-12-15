@@ -62,8 +62,11 @@ export async function installGoal(pi, factory, source) {
     enabled = tasks.every(n => next.includes(n));
     sync();
   };
-  function sync(_, ctx, reclaim = false) {
+  function sync(event, ctx, reclaim = false) {
     if (!ready) return;
+    if (typeof event?.systemPromptOptions?.forceSystemPrompt === 'string') {
+      fallback(ctx, '强制系统提示会合并增量声明');
+    }
     if (ctx) check(ctx);
     const live = pi.getActiveTools();
     const lost = owned.filter(n => !live.includes(n));

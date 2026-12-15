@@ -6,6 +6,7 @@
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
+| 评估 Pi 上下文精简 | [第一阶段与缓存对照](context-acceptance.md)；实验性增量加载：[Fusion](fusion.md) · [Goal](goal.md) · [联合回归与证据边界](#增量工具联合回归) |
 | 新机器第一次配置 | [克隆仓库并选择模块](#新机器) |
 | 已有机器同步最新设置 | [先拉取再检查差异](#已有机器) |
 | 本机装了新插件，想记回仓库 | 在仓库里的 Pi 输入 `/skill:junlin-update-settings` |
@@ -242,5 +243,17 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 | 红色 `API >272k` | 同一模型上次有效请求的 `input + cacheRead + cacheWrite` 严格超过该档，不含输出；切模型或压缩后不沿用旧数据 |
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
+
+### 增量工具联合回归
+
+```sh
+node --test test.mjs piup.test.mjs context.test.mjs fusion.test.mjs goal.test.mjs combined.test.mjs
+# 可选：指向可信、本机已安装且依赖齐全的 @earendil-works/pi-ai 1.10.0 包根目录
+PI_AI_FIXTURE=/path/to/pi-ai node --test combined.test.mjs
+```
+
+联合测试不联网。两个仓内扩展共用模拟宿主和合成插件工厂；默认跳过三项 Pi 序列化用例。指定夹具后，用真实 `prepareResponsesPrompt` 检查有序 `input` 和工具表，覆盖 26 轮不激活、12 轮后两种激活顺序、重复使用、完成、空闲压缩和重新激活。早期指令被改写时对照必须失败。
+
+**不是服务端缓存证明。** 消息投影、缓存键和压缩后的新历史由测试构造，不代表真实插件、Pi 完整会话、线上检查点、最终网络请求或模型选择。压缩前后不比较；`cacheRead`、额外耗时和实际节省均未验证。按[配对实测方法](context-acceptance.md)另行授权验证前不推广；前缀重写或工具不可达时退回原生曝光。
 
 本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs agent.test.mjs rpiv-sync.test.mjs rpiv-tools.test.mjs context.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。

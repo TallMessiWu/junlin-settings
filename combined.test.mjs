@@ -1,0 +1,192 @@
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import assert from 'node:assert/strict';
+import { installFusion } from './extensions/fusion/index.mjs';
+import { installGoal } from './extensions/goal/profile.mjs';
+import { requestReplay } from './scripts/request-replay.mjs';
+
+const fusion = ['fusion_reason', 'fusion_investigate', 'fusion_research', 'fusion_validate'];
+const manage = ['update_goal', 'set_goal_tasks', 'update_goal_task'];
+const draft = ['goal_questionnaire', 'propose_goal_draft'];
+const base = ['read', 'bg_result', 'activate_fusion', 'get_goal', 'create_goal'];
+const model = { id: 'fixture', input: ['text'], provider: 'openai', api: 'openai-responses', reasoning: true,
+  compat: { supportsAdditionalTools: true, supportsMidConvoSystemMessages: true } };
+
+async function session(provider = model) {
+  const hooks = {}, tools = {}, branch = [], warnings = [];
+  let active = [];
+  const ctx = { model: provider, sessionManager: { getBranch: () => branch }, ui: { notify: text => warnings.push(text) },
+    isIdle: () => true, hasPendingMessages: () => false };
+  const pi = {
+    on(type, fn) { (hooks[type] ??= []).push(fn); },
+    registerCommand() {},
+    registerTool(tool) {
+      tools[tool.name] = { ...tool, exposure: 'direct', sourceInfo: { path: 'fixture' } };
+      if (tool.defaultActive !== false) active.push(tool.name);
+    },
+    getActiveTools: () => [...active], getAllTools: () => Object.values(tools),
+    setActiveTools(next) { active = [...next]; },
+    appendEntry(customType, data) { branch.push({ type: 'custom', customType, data }); },
+  };
+  async function emit(type, data) {
+    for (const fn of hooks[type] ?? []) await fn({ type, ...data }, ctx);
+  }
+  const tool = (name, run) => ({ name, description: `Synthetic ${name}`, promptGuidelines: [`Rule: ${name}`],
+    parameters: { type: 'object', properties: {} },
+    execute() { return { content: [{ type: 'text', text: `done ${name}` }], details: run?.() }; } });
+  pi.registerTool(tool('read'));
+  await installFusion(pi, shell => {
+    shell.registerCommand('fusion', { handler() {} });
+    shell.registerTool(tool('bg_result', () => ({ schema_version: 'pi-background-tasks.fusion-result-view.v1',
+      task_id: 'job', state: 'committed' })));
+    for (const name of fusion) shell.registerTool(tool(name, () => ({
+      schema_version: 'pi-background-tasks.fusion-launch.v1', task: { id: 'job' }, run_id: 'run' })));
+    shell.on('session_start', () => shell.setActiveTools([...shell.getActiveTools(), ...fusion]));
+  }, { piVersion: '1.10.0', version: '2.6.10' });
+  await installGoal(pi, shell => {
+    const state = { openGoals: () => [], tasksEnabled: true, runningGoalId: null, activeAudit: null, goalModalDepth: 0 };
+    shell._goalCore = { state };
+    const names = ['get_goal', 'create_goal', ...manage, ...draft];
+    for (const name of names) shell.registerTool(tool(name, () => {
+      if (name === 'create_goal') state.focusedGoalId = 'goal';
+      if (name === 'update_goal') state.focusedGoalId = null;
+    }));
+    for (const event of ['session_start', 'before_agent_start']) shell.on(event, () =>
+      shell.setActiveTools([...shell.getActiveTools().filter(n => !names.includes(n)), ...names]));
+  }, 'fixture');
+  await emit('session_start', { reason: 'new' });
+  return { emit, ctx, branch, warnings, active: pi.getActiveTools, tools };
+}
+
+test('forced prompt folds incremental history: both modules fall back before first use', async () => {
+  const h = await session();
+  await h.emit('before_agent_start', { systemPromptOptions: { forceSystemPrompt: 'fixed' } });
+  assert.deepEqual(h.active(), [...base.filter(n => n !== 'activate_fusion'), ...fusion, ...manage, ...draft]);
+  assert.equal(h.warnings.length, 2);
+});
+
+test('unknown provider capabilities keep both native profiles without an activation gate', async () => {
+  const h = await session({ ...model, compat: {} });
+  assert.deepEqual(h.active(), ['read', 'bg_result', 'get_goal', 'create_goal', ...fusion, ...manage, ...draft]);
+  assert.equal(h.warnings.length, 2);
+});
+
+const text = value => [{ type: 'text', text: value }];
+async function replay(order, prepare) {
+  const h = await session();
+  const capture = requestReplay();
+  let messages = [], declared = [], expected = [...base], request, epoch, id = 0, previousLength = 0;
+  const assistant = (content, stopReason) => ({ role: 'assistant', content, stopReason,
+    provider: model.provider, api: model.api, model: model.id });
+  // The host is synthetic: project actual active schemas and guidance into Pi system messages.
+  function loadout() {
+    assert.deepEqual(h.warnings, []);
+    assert.deepEqual(h.active(), expected);
+    const current = h.active().map(name => {
+      const { description, parameters, promptSnippet, promptGuidelines } = h.tools[name];
+      return { name, description, parameters, rules: promptGuidelines ?? [promptSnippet] };
+    });
+    assert.deepEqual(current.slice(0, declared.length), declared);
+    const delta = current.slice(declared.length);
+    if (delta.length) {
+      messages.push({ role: 'system', content: delta.flatMap(t => t.rules).join('\n'),
+        toolsAdded: delta.map(({ rules, ...tool }) => tool) });
+      declared = structuredClone(current);
+    }
+  }
+  async function send() {
+    const { input, requestTools } = prepare(model, { messages }, new Set([model.provider]), model.compat);
+    request = { provider: model.provider, model: model.id, cacheKey: 'fixture', system: messages[0].content,
+      rules: ['synthetic'], tools: requestTools, input };
+    await h.emit('before_provider_request', { payload: request });
+    const result = capture(request, epoch);
+    assert.equal(result.compared, epoch ? 0 : previousLength);
+    previousLength = input.length;
+    epoch = undefined;
+    assert.deepEqual(requestTools, []);
+    const declarations = input.flatMap(item => item.type === 'additional_tools' ? item.tools : item.toolsAdded ?? []);
+    assert.deepEqual(declarations.map(t => t.name), expected);
+    for (const tool of declared) for (const rule of tool.rules) {
+      assert.ok(input.some(item => typeof item.content === 'string' && item.content.includes(rule)));
+    }
+  }
+  async function turn(name, added = []) {
+    await h.emit('before_agent_start');
+    await h.emit('agent_start');
+    loadout();
+    const call = `call_${++id}`;
+    messages.push({ role: 'user', content: `turn ${id}` });
+    await send();
+    assert.ok(expected.includes(name));
+    messages.push(assistant([{ type: 'toolCall', id: call, name, arguments: {} }], 'toolUse'));
+    const event = { toolName: name, toolCallId: call };
+    await h.emit('tool_execution_start', event);
+    const result = await h.tools[name].execute(call, {}, undefined, undefined, h.ctx);
+    await h.emit('tool_execution_end', { ...event, result });
+    messages.push({ role: 'toolResult', ...event, content: result.content, isError: false });
+    expected.push(...added);
+    loadout();
+    await send();
+    if (prepare !== synthetic) {
+      assert.ok(request.input.some(i => i.type === 'function_call' && i.call_id === call && i.name === name));
+      assert.ok(request.input.some(i => i.type === 'function_call_output' && i.call_id === call));
+    }
+    const message = assistant(text('ok'), 'stop');
+    messages.push(message);
+    await h.emit('turn_end', { message });
+    await h.emit('agent_settled', { aborted: false });
+  }
+  for (let i = 0; i < (order ? 12 : 26); i++) await turn('read');
+  if (!order) return;
+  for (const group of order) {
+    if (group === 'fusion') {
+      await turn('activate_fusion', fusion);
+      await turn('activate_fusion');
+      await turn('fusion_reason');
+      await turn('bg_result');
+    } else {
+      await turn('create_goal', manage);
+      await turn('update_goal_task');
+      await turn('update_goal');
+    }
+  }
+  await turn('activate_fusion');
+  await turn('create_goal');
+  await turn('update_goal');
+  for (let i = 0; i < 4; i++) await turn('read');
+  const corrupted = structuredClone(request);
+  corrupted.input.find(i => typeof i.content === 'string').content = 'changed instruction';
+  assert.throws(() => capture(corrupted), /prefix changed: input/);
+
+  const checkpoint = { type: 'compaction', id: 'checkpoint' };
+  h.branch.push(checkpoint);
+  await h.emit('session_compact', { compactionEntry: checkpoint, reason: 'manual', willRetry: false });
+  // Fusion checks idleness on the tick after the manual compaction lock releases.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.active(), base);
+  epoch = 'compaction';
+  messages = [];
+  declared = [];
+  expected = [...base];
+  await turn('read');
+  await turn('create_goal', manage);
+  await turn('activate_fusion', fusion);
+  await turn('read');
+  assert.deepEqual((await session()).active(), base);
+}
+
+function synthetic(_, { messages }) { return { input: messages, requestTools: [] }; }
+const fixture = process.env.PI_AI_FIXTURE;
+for (const order of [null, ['fusion', 'goal'], ['goal', 'fusion']]) {
+  const scenario = order?.join(' → ') ?? 'no activation';
+  test(`combined transcript: ${scenario}`, () => replay(order, synthetic));
+  test(`Pi Responses: ${scenario}`, { skip: !fixture && 'set PI_AI_FIXTURE to pi-ai 1.10.0' }, async () => {
+    const pkg = JSON.parse(await readFile(resolve(fixture, 'package.json'), 'utf8'));
+    assert.equal(pkg.name, '@earendil-works/pi-ai');
+    assert.equal(pkg.version, '1.10.0');
+    const api = await import(pathToFileURL(resolve(fixture, 'dist/api/openai-responses-shared.js')));
+    await replay(order, api.prepareResponsesPrompt);
+  });
+}
