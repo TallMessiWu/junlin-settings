@@ -33,7 +33,11 @@ async function session(provider = model) {
     appendEntry(customType, data) { branch.push({ type: 'custom', customType, data }); },
   };
   async function emit(type, data) {
-    for (const fn of hooks[type] ?? []) await fn({ type, ...data }, ctx);
+    for (const fn of hooks[type] ?? []) {
+      const result = await fn({ type, ...data }, ctx);
+      if (type === 'before_provider_request' && result !== undefined) data = { payload: result };
+    }
+    return data?.payload;
   }
   const tool = (name, run) => ({ name, description: `Synthetic ${name}`, promptGuidelines: [`Rule: ${name}`],
     parameters: { type: 'object', properties: {} },
@@ -61,6 +65,33 @@ async function session(provider = model) {
   await emit('session_start', { reason: 'new' });
   return { pi, emit, ctx, branch, warnings, active: pi.getActiveTools, tools };
 }
+
+test('Codex caches the inline tool delta inside the matching result boundary, including replay', async () => {
+  const h = await session({ ...model, api: 'openai-codex-responses', provider: 'openai-codex' });
+  const send = input => h.emit('before_provider_request', { payload: { input, tools: ['fixed'], provider: 'openai-codex', model: 'fixture', cacheKey: 'test', system: '', rules: [] } });
+  for (const [name, group] of [['activate_fusion', fusion], ['create_goal', manage]]) {
+    const call = { type: 'function_call', name, call_id: 'id' };
+    const result = { type: 'function_call_output', call_id: 'id', output: 'ok' };
+    const patch = [{ role: 'developer', content: 'This is an incremental tools update. More' },
+      { type: 'additional_tools', role: 'developer', tools: group.map(name => ({ name })) },
+      { role: 'developer', content: 'Updated system prompt section "tools":\n<tools>...</tools>' }];
+    const prior = { role: 'user', content: 'before' };
+    const original = [prior, call, result, ...patch];
+    const first = await send([...original]);
+    assert.deepEqual(first.input, [prior, call, ...patch, result]);
+    assert.deepEqual(await send(first.input), first);
+    const capture = requestReplay();
+    capture(first);
+    capture(await send([...original, { role: 'assistant', content: 'ok' }, prior]));
+    for (const input of [[{ ...call, name: 'read' }, result, ...patch], [call, { ...result, call_id: 'foreign' }, ...patch],
+      [call, result, ...patch.slice(0, 2)], [call, result, prior, ...patch], [call, result, patch[0], { ...patch[1], tools: [{ name: 'other' }] }, patch[2]]]) {
+      assert.deepEqual((await send(input)).input, input);
+    }
+    h.ctx.model = model;
+    assert.deepEqual((await send(original)).input, original);
+    h.ctx.model = { ...model, api: 'openai-codex-responses', provider: 'openai-codex' };
+  }
+});
 
 test('forced prompt folds incremental history: both modules fall back before first use', async () => {
   const h = await session();
@@ -147,7 +178,7 @@ async function replay(order, prepare, observeCheckpoint, adapter = false) {
     const { input, requestTools } = prepare(model, { messages }, new Set([model.provider]), model.compat);
     request = { provider: model.provider, model: model.id, cacheKey: 'fixture', system: messages[0].content,
       rules: ['synthetic'], tools: requestTools, input };
-    await h.emit('before_provider_request', { payload: request });
+    request = await h.emit('before_provider_request', { payload: request });
     if (h.branch.some(e => e.type === 'compaction')) observeCheckpoint?.(request, h.active());
     const result = capture(request, epoch);
     assert.equal(result.compared, epoch ? 0 : previousLength);

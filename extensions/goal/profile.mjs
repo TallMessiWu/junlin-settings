@@ -1,4 +1,4 @@
-import { canReclaim } from '../compaction.mjs';
+import { canReclaim, resultBoundary } from '../compaction.mjs';
 
 const draft = ['goal_questionnaire', 'propose_goal_draft'];
 const tasks = ['set_goal_tasks', 'update_goal_task'];
@@ -148,9 +148,10 @@ export async function installGoal(pi, factory, source) {
       if (latest(ctx)?.id === id) sync(null, ctx, event);
     });
   });
-  pi.on('before_provider_request', (_, ctx) => {
+  pi.on('before_provider_request', (event, ctx) => {
     pending = undefined;
     checkpoint = latest(ctx)?.id;
+    return resultBoundary(event.payload, ctx.model, [...entries, ...draft], lazy);
   });
   for (const name of ['session_start', 'session_tree', 'before_agent_start', 'model_select']) pi.on(name, sync);
 }

@@ -1,4 +1,5 @@
 import { idleWindow } from './idle.mjs';
+import { resultBoundary } from '../compaction.mjs';
 
 const names = ['fusion_reason', 'fusion_investigate', 'fusion_research', 'fusion_validate'];
 const gate = 'activate_fusion';
@@ -131,6 +132,7 @@ export async function installFusion(pi, factory, { piVersion, version }) {
     dynamic = true;
     check(ctx);
   }
+  pi.on('before_provider_request', (event, ctx) => resultBoundary(event.payload, ctx.model, [gate], names));
   pi.on('session_start', start);
   pi.on('session_tree', (_, ctx) => start({ reason: 'tree' }, ctx));
   pi.on('session_shutdown', () => { dynamic = false; });
