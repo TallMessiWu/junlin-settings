@@ -101,7 +101,7 @@ if (key === 'footer') {
     delete process[TITLE_SAVED]; process.env.WT_SESSION='test'; preserveTerminalTitle(); process.exit();
     return writes.length===3 && writes[2]==='\\x1b]0;\\x07';`);
 } else if (key === 'compact') {
-  probe('now-next', () => {
+  for (const codex of [false, true]) probe(codex ? 'codex-now-next' : 'now-next', () => {
     const src = strip(files['src/automatic-compaction.ts']);
     return `${events}
       const KIND='test', CONFIG='config', ONE_SHOT='once', MIN_THRESHOLD=1000, randomUUID=()=> 'nonce';
@@ -116,11 +116,19 @@ if (key === 'footer') {
       registerAutomaticCompaction(pi);
       const ctx={model:{provider:'openai',api:'openai-responses',baseUrl:'https://api.openai.com/v1',id:'gpt-6',contextWindow:200000},
         sessionManager:{getSessionId:()=>1,getLeafId:()=>1},waitForIdle:async()=>{},compact:o=>{count++;o.onComplete()}};
+      if (${codex}) Object.assign(ctx.model,{provider:'openai-codex',api:'openai-codex-responses',baseUrl:'https://chatgpt.com/backend-api'});
       await cmd('now',ctx); await cmd('next',ctx); handlers.turn_start();
       const request=()=>handlers.before_provider_request({payload:{model:'gpt-6',input:[]}},ctx);
       const first=await request(), second=await request();
       return count===1 && entries.join(',')==='true,false' && first.context_management[0].compact_threshold===1000 && !second;`;
   });
+  probe('codex-retention', () => `
+    const Buffer={byteLength:s=>s.length}, record=x=>!!x && typeof x==='object';
+    ${part(strip(files['src/codex-compaction.ts']),'function retainedText','async function requestCodexCompaction')}
+    const user = {role:'user',content:'hello'};
+    const kept=retainedText([user,{role:'assistant',content:'old'},{type:'function_call_output'},
+      {role:'user',content:[{type:'input_image',image_url:'fixture'}]}]);
+    return kept.length===1 && kept[0].content==='hello';`);
   probe('window-validation', () => `
     const MAX_BYTES=4000000, Buffer={byteLength:s=>s.length}, record=x=>!!x && typeof x==='object';
     ${part(strip(files['src/standalone-compaction.ts']),'function validCompactedWindow','function parseUsage')}

@@ -42,6 +42,7 @@ function footer() {
 }
 
 const modules = {
+  model: ['settings.json', { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra' }],
   theme: ['settings.json', { theme: 'cc-light/cc-dark' }],
   codemode: ['settings.json', {}],
   style: ['pi-cc-extensions.json'],
@@ -95,7 +96,7 @@ const write = rollback || args[0] === '--apply';
 const confirm = write && args.length === 3 && args[1] === 'agent' && args[2] === '--confirm';
 const selected = confirm ? ['agent'] : write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
-  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer|agent|workflow]');
+  console.error(`node sync.mjs [--apply] [${Object.keys(modules).join('|')}]`);
   console.error('node sync.mjs --apply agent [--confirm] | --rollback agent|workflow');
   process.exit(2);
 }

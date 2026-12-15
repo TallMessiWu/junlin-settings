@@ -51,6 +51,7 @@ export function snapshot() {
 export function trial(key, files, reverse = false) {
   const cwd = mkdtempSync(join(tmpdir(), 'piup-diff-'));
   const series = key === 'footer' ? [...footer.patches] : [`plugins/${key}`];
+  if (specs[key].upgrade) series.push(`plugins/${specs[key].upgrade.patch}`);
   const env = { ...process.env };
   for (const name of Object.keys(env)) if (name.startsWith('GIT_')) delete env[name];
   try {
@@ -152,6 +153,11 @@ export function evaluate(before, after, { hostChanged = false, apply = false } =
   if (!after) return review('更新后找不到安装包');
   const { key, files, state } = after;
   const changedVersion = before?.version !== after.version;
+  const prior = specs[key].upgrade?.from;
+  if (prior && after.version === specs[key].version &&
+      Object.entries(prior).every(([path, sha]) => digest(files[path]) === sha)) {
+    return review(`已识别旧补丁，可用 node plugins.mjs --apply ${key} 升级`);
+  }
   const behavior = probes(key, files);
   const passed = behavior.passed.join(', ');
   const missing = behavior.failed.join(', ');

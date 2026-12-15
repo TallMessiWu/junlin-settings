@@ -37,6 +37,18 @@ test('preview, merge and repeat without changing unrelated settings', () => {
   assert.deepEqual(JSON.parse(read(settings)).defaultTools, ['read', 'bash', 'codemode']);
 });
 
+test('model changes only the default provider and model, not the thinking level or tools', () => {
+  const original = { defaultProvider: 'openai', defaultModel: 'other', defaultThinkingLevel: 'high', defaultTools: ['+codemode'] };
+  save(settings, original);
+  assert.equal(run('model').status, 0);
+  assert.deepEqual(JSON.parse(read(settings)), original);
+  assert.equal(run('--apply', 'model').status, 0);
+  assert.deepEqual(JSON.parse(read(settings)), {
+    ...original, defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra',
+  });
+  assert.match(run('model').stdout, /已一致/);
+});
+
 test('refuse conflicts, bulk writes, unconfirmed usage and unknown footer edits', () => {
   save(settings, { defaultTools: ['-codemode'] });
   assert.equal(run('--apply', 'codemode').status, 1);
