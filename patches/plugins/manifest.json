@@ -1,0 +1,40 @@
+{
+  "name": {
+    "package": "@pi-archimedes/session-name",
+    "version": "2.16.0",
+    "files": {
+      "src/index.ts": [
+        "a3f41b58de350c585e8a0d495e469d41a3e979d5cbc9a50faa051a5a31a9a21a",
+        "3bec83acad78766914a999ee436a434eadfab43478fecac2a50b78f5b052837e"
+      ],
+      "src/terminal-title.ts": [
+        null,
+        "6ff2a569fc57be71f79a58caf4b502dac622f29fc79b281228d787eeb473dea4"
+      ]
+    }
+  },
+  "todo": {
+    "package": "@juicesharp/rpiv-todo",
+    "version": "2.16.0",
+    "files": {
+      "todo-overlay.ts": [
+        "b014987297acef50644e20ffb6887db524714324cc8c739d068d6df9c5d45456",
+        "b4db166aa67db46eedfb7452cb6d2e974a94073c6e26d679ad2eb51f62d48da0"
+      ]
+    }
+  },
+  "compact": {
+    "package": "pi-codex-compaction",
+    "version": "0.3.1",
+    "files": {
+      "src/automatic-compaction.ts": [
+        "70792e691ba0380a331519f2cf135fb13fcc38176b1081bfc33cbf81a5810274",
+        "3535559069d5bbd27d011d3f0bbe7a73aaf3b9605bbbaddd81e66307f97fcde0"
+      ],
+      "src/standalone-compaction.ts": [
+        null,
+        "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c"
+      ]
+    }
+  }
+}

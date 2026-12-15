@@ -1,0 +1,115 @@
+--- a/footer.ts
++++ b/footer.ts
+@@ -290,7 +290,7 @@
+ 	const out = new Map<string, string>();
+ 	for (const [key, text] of cachedExtensionStatuses) {
+ 		if (isSkippedFooterStatusKey(key) || isBuiltinFooterKey(key)) continue;
+-		out.set(key, text);
++		out.set(key, stripAnsi(text));
+ 	}
+ 	out.set(PI_USAGE_KEY, cachedLocalUsageText);
+ 	const mcpChip = ownMcpChip();
+@@ -302,8 +302,8 @@
+ 	cachedExtensionStatuses.clear();
+ 	for (const [key, raw] of entries) {
+ 		if (isSkippedFooterStatusKey(key)) continue;
+-		const text = stripAnsi(raw.replace(/[\r\n\t]+/g, " ").trim());
+-		if (text) cachedExtensionStatuses.set(key, text);
++		const text = raw.replace(/[\r\n\t]+/g, " ").trim();
++		if (stripAnsi(text).trim()) cachedExtensionStatuses.set(key, text);
+ 	}
+ }
+ 
+@@ -349,8 +349,25 @@
+ 	return piUsageMod;
+ }
+ 
+-function colorUsageChip(theme: any, text: string): string {
+-	return theme.fg("dim", stripAnsi(text));
++function colorPluginChip(theme: any, text: string): string {
++	const plain = stripAnsi(text);
++	if (/^chatgpt plan /i.test(plain)) {
++		return theme.fg("dim", plain).replace(/\b(\d{1,3})%/g, (pct: string, n: string) =>
++			theme.fg(+n <= 20 ? "error" : +n <= 50 ? "warning" : "success", pct) + theme.getFgAnsi("dim"),
++		);
++	}
++	// 保留插件的前景色（如微信在线标记），不透传光标移动等控制序列。
++	const colored = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, (seq) => {
++		if (/^\x1b\[(?:0|39)?m$/.test(seq)) return theme.getFgAnsi("dim");
++		return /^\x1b\[(?:3[0-7]|9[0-7]|38;5;\d{1,3}|38;2;\d{1,3};\d{1,3};\d{1,3})m$/.test(seq) ? seq : "";
++	});
++	return theme.fg("dim", colored);
++}
++
++function colorTokenRate(theme: any, label: string): string {
++	return theme.fg("dim", label).replace(/[\d.]+k? tok\/s/, (speed: string) =>
++		theme.fg("thinkingXhigh", speed) + theme.getFgAnsi("dim"),
++	);
+ }
+ 
+ let currentTui: any = undefined;
+@@ -514,17 +531,17 @@
+ 		};
+ 
+ 		// pi-cc-status showCachePercent：最近一条助手消息的 cacheRead 占比
+-		const getCachePct = (): number => {
++		const getCachePct = (): number | null => {
+ 			const branch = ctx.sessionManager.getBranch();
+ 			for (let i = branch.length - 1; i >= 0; i--) {
+ 				const e = branch[i];
+ 				if (e.type !== "message" || e.message.role !== "assistant") continue;
+ 				const u = e.message.usage;
+-				if (!u) return 0;
++				if (!u) return null;
+ 				const total = u.input + u.cacheWrite + u.cacheRead;
+-				return total > 0 ? (u.cacheRead * 100) / total : 0;
++				return total > 0 ? (u.cacheRead * 100) / total : null;
+ 			}
+-			return 0;
++			return null;
+ 		};
+ 
+ 		// 三个会话统计每帧重算会全量遍历 session，长会话把 pi 钉在 100% CPU（issue #80）。
+@@ -537,7 +554,7 @@
+ 					contextUsage: ReturnType<typeof ctx.getContextUsage>;
+ 					cost: number;
+ 					tokens: number;
+-					cachePct: number;
++					cachePct: number | null;
+ 			  }
+ 			| undefined;
+ 		const sessionStats = () => {
+@@ -621,12 +638,11 @@
+ 			const mcpChip = ownMcpChip();
+ 			if (mcpChip) pluginTexts.set(MCP_STATUS_KEY, mcpChip);
+ 			const layout = resolveFooterChipLayout(layoutFromConfig(), [...pluginTexts.keys()]);
+-			const dimPlugin = (text: string) => colorUsageChip(theme, text);
+ 
+ 			const pctLabel = percent === null || percent === undefined ? "?" : `${Math.floor(percent)}%`;
+ 			const glyphs = footerGlyphs(config.footerNerdIcons);
+ 			const cacheLabel =
+-				cachePct > 0 ? `${glyphs.cache ? `${glyphs.cache} ` : ""}${Math.floor(cachePct)}%` : "";
++				cachePct !== null ? `${glyphs.cache ? `${glyphs.cache} ` : ""}${Math.floor(cachePct)}%` : "";
+ 			const rateMode = agentRunning ? config.footerTokenRateMode : "average";
+ 			const rateLabel = config.footerTokenRate
+ 				? formatTokenRate(
+@@ -677,8 +693,8 @@
+ 					FOOTER_CONTEXT_KEY,
+ 					barGauge(percent ?? 0) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`),
+ 				],
+-				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg("dim", cacheLabel) : ""],
+-				[FOOTER_RATE_KEY, rateLabel ? theme.fg("dim", rateLabel) : ""],
++				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg(cachePct !== null && cachePct < 80 ? "error" : "dim", cacheLabel) : ""],
++				[FOOTER_RATE_KEY, rateLabel ? colorTokenRate(theme, rateLabel) : ""],
+ 				[FOOTER_COST_KEY, costChip],
+ 				[FOOTER_TOKENS_KEY, tokensLabel ? theme.fg("dim", tokensLabel) : ""],
+ 				[FOOTER_CWD_KEY, place],
+@@ -692,7 +708,7 @@
+ 						.map((key) => {
+ 							if (isBuiltinFooterKey(key)) return builtinChips.get(key) ?? "";
+ 							const text = visibleFooterPluginTexts([key], [], pluginTexts)[0];
+-							return text ? dimPlugin(text) : "";
++							return text ? colorPluginChip(theme, text) : "";
+ 						}),
+ 				);
+ 			const line1 = lineOf(layout.footerLine1Keys);

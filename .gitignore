@@ -1,0 +1,15 @@
+.DS_Store
+.pi/
+.env*
+*.local
+*.log
+*.bak*
+__pycache__/
+node_modules/
+auth.json
+settings.json
+models*.json
+*.jsonl
+*.pem
+*.key
+private/
