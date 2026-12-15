@@ -39,6 +39,8 @@ node --test test.mjs piup.test.mjs agent.test.mjs rpiv-sync.test.mjs rpiv-tools.
 
 无激活和多轮后中途激活都要继续多轮，另断言预期声明首次出现的位置及次数。重载、恢复、任务完成不得重置比较器。只有确实压缩、显式撤权、切换 Provider 才传第二参数 `compaction`、`revoke`、`provider-change`，记下返回的 epoch（跨界不比较，不能计为命中）。负对照改写早期指令或顺序必须失败。`context.test.mjs` 只测回放器；[联合回归](README.md#增量工具联合回归)接入 Fusion 与 Goal 两个扩展，可选真实 Pi Responses 序列化。能力未知或前缀不稳时保留原生暴露，不推广。
 
+适配器回归要区分两条路径：负对照隐藏 `server-compaction` 命令但仍调用 `hybridTools`，空闲回收后重新激活会改写顶层工具表；保护路径检测到该命令后保留已激活工具，压缩后同一窗口内复用时应保持请求头不变、`input` 按序追加。只有双夹具齐备才验证这两条路径，不能据此推断服务端缓存命中。
+
 ## 真实对照：仅自愿，可能收费
 
 1. 经授权另行手动运行。固定 Provider、模型、思考档、Pi 与插件版本和集合、目录与文件状态、权限、提示和回答。交替顺序重复多对独立会话，每个场景单独比较 `original` 与 `stage1`；记录中位数、范围、样本数及失败。不要把脚本选择当作模型选择。

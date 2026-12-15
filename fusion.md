@@ -16,16 +16,18 @@ node "$REPO/extensions/fusion/preview.mjs" "$BG"
 
 ## 启用和回退
 
-1. 等后台任务结束并领取结果，退出 Pi。仅在本机记下原包条目及启动参数；在**原作用域**修改该包的过滤字段，不替换整个数组。以下仅示意原本无自定义过滤的一个条目，保留原 `source` 和其他字段：
+1. 等后台任务结束并领取结果，退出 Pi。仅在本机记下原包条目及启动参数。先确认 `$AGENT/opt/` 是普通目录或可新建，`$AGENT/opt/fusion/` 未占用。将同一提交的 `extensions/compaction.mjs` 复制到 `$AGENT/opt/compaction.mjs`（与 Goal 共用），再将 `extensions/fusion/` 整个目录复制到 `$AGENT/opt/fusion/`，使 `idle.mjs` 能导入 `../compaction.mjs`。共享文件已存在时仅复用逐字节相同的普通文件；遇到符号链接、内容不同或其他冲突就停止，不覆盖、不改配置。
+
+   在**原作用域**修改该包的过滤字段，不替换整个数组。以下仅示意原本无自定义过滤的一个条目，保留原 `source` 和其他字段：
 
    ```json
    { "source": "npm:pi-background-tasks", "extensions": ["dist/extensions/anthropic-attribution.js"] }
    ```
 
    即从原允许集合仅排除 `dist/extensions/background-tasks.js`，不要开启原先禁用的 attribution。不要让多个包、副本或旧启动参数重复加载原入口。
-2. 在该机器的专用启动命令使用 `pi -e "$REPO/extensions/fusion/entry.ts"`，保留原启动参数，包装入口置于 `pi-codex-compaction` **之前**。Pi 1.10.0 先加载 CLI 扩展再加载设置中的包。只改过滤而漏掉 `-e` 会使普通后台功能也缺失；若共用设置的所有启动方式不能一同调整，不采用。启动原插件仍有其正常初始化行为，不属于离线测试。检查加载来源、顺序、冲突及告警；不要为测试发送付费请求。
+2. 在该机器的专用启动命令使用 `pi -e "$AGENT/opt/fusion/entry.ts"`，保留原启动参数，包装入口置于 `pi-codex-compaction` **之前**。Pi 1.10.0 先加载 CLI 扩展再加载设置中的包。只改过滤而漏掉 `-e` 会使普通后台功能也缺失；若共用设置的所有启动方式不能一同调整，不采用。启动原插件仍有其正常初始化行为，不属于离线测试。检查加载来源、顺序、冲突及告警；不要为测试发送付费请求。
 3. 用新会话对照。普通后台、delegate、通知、审批、`/fusion`、`/fusion-models` 和 `bg_result` 仍走原工厂。`activate_fusion` 只追加四项及各自规则，通常多一次工具调用和续轮，不启动任务。后续直接调用；收到终态通知后按任务 ID 取一次结果，不轮询。命令 `/fusion` 是**实际启动**，不是激活入口。原插件不保证 Fusion 跨 reload 续跑。
-4. 回退：等任务结束，退出，撤销该 `-e` 并仅恢复本次排除的原入口，保留后续本地编辑；若条目已变先人工合并。重开新会话检查原四项、命令与结果入口。出现重复声明、不可达、权限异常或历史改写立即回退。
+4. 回退：等任务结束，退出，撤销该 `-e` 并仅恢复本次排除的原入口，保留后续本地编辑；若条目已变先人工合并。重开新会话检查原四项、命令与结果入口，再移除未改动的 `$AGENT/opt/fusion/` 副本。单独回退 Fusion 时保留共享的 `$AGENT/opt/compaction.mjs`。出现重复声明、不可达、权限异常或历史改写立即回退。
 
 ## 回收边界
 
