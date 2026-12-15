@@ -12,18 +12,13 @@ const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
 const read = path => readFileSync(path, 'utf8');
 const json = path => JSON.parse(read(path));
 const sha = text => createHash('sha256').update(text).digest('hex');
-const patches = ['01-live-average', '02-colors', '03-context-tier'];
-const hashes = [
-  '97408f3285c26a07e4ef56b9e5bdee068c060f2c451dca36a8738648bbbcdb07',
-  'fca5d8d56f6ef9fb33f5fb639c3f6c46a7245d18b21e82be7e2d4faae013602c',
-  '49aa9bcb8c02e09103ebfa526a9de7a51c95173089815cf2ee8ed6eb692a6717',
-  '41523dafac73662e2b017367c33254bf0c736d5c0f7e1f72d22e66b249f3c2b1',
-];
+const footerSpec = json(join(root, 'patches/footer.json'));
+const { patches, hashes } = footerSpec;
 
 function footer() {
   const version = json(join(cc, 'package.json')).version;
-  if (version !== '1.0.27') throw Error(`CC ${version}：请先人工对照补丁，不自动降级`);
-  const path = join(cc, 'extensions/feature/shell/footer.ts');
+  if (version !== footerSpec.version) throw Error(`CC ${version}：请先人工对照补丁，不自动降级`);
+  const path = join(cc, footerSpec.file);
   const before = read(path);
   const stage = hashes.indexOf(sha(before));
   if (stage < 0) throw Error('footer.ts 有未知改动，保留原文件');

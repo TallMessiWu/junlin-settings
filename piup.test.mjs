@@ -1,0 +1,139 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { specs, trial, probes, root } from './scripts/patches.mjs';
+
+const read = path => readFileSync(path, 'utf8');
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'test-piup-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const write = (file, data) => {
+    mkdirSync(dirname(join(dir, file)), {recursive:true});
+    writeFileSync(join(dir, file), data, {mode:0o700});
+  };
+  write('version', '1.10.0');
+  write('bin/pi', `#!/bin/sh
+set -e
+if [ "$1" = --version ]; then cat version; exit; fi
+echo "$@" > args
+if [ -e replacement ]; then cp -R replacement/. npm/node_modules/; fi
+if [ "$SCENARIO" = host ]; then echo 2.0 > version; fi
+if [ "$SCENARIO" = fail ]; then exit 9; fi
+`);
+  const run = (scenario = '', args = [], script = 'piup.mjs') => spawnSync(process.execPath, [join(root, script), ...args], {
+    cwd:dir, encoding:'utf8', timeout:15000,
+    env:{ PATH:join(dir,'bin') + ':' + process.env.PATH, PI_CODING_AGENT_DIR:dir, SCENARIO:scenario, HOME:dir },
+  });
+  return {dir, write, run};
+}
+
+test('only piup without options calls pi update --all; failed updates never replay patches', t => {
+  const {dir,run} = fixture(t);
+  for (const flag of ['--all','--check','--extensions']) assert.equal(run('',[flag]).status, 1);
+  assert(!existsSync(join(dir,'args')));
+  assert.equal(run().status, 0);
+  assert.equal(read(join(dir,'args')).trim(), 'update --all');
+  assert.equal(run('fail').status, 9);
+  assert.equal(run('host').status, 2);
+});
+
+// An opt-in clean npm fixture set. Never use or update the actual installed packages.
+const originals = process.env.PIUP_ORIGINALS;
+const integration = (name, fn) => test(name, {skip:!originals}, fn);
+function source(key) {
+  const spec = specs[key];
+  return Object.fromEntries(Object.keys(spec.files).map(path => {
+    const file = join(originals,spec.package,path);
+    return [path,existsSync(file) ? read(file) : null];
+  }));
+}
+for (const key of Object.keys(specs)) {
+  integration(`${key}: original fails, patched behavior passes, reverse recovers original`, () => {
+    const files = source(key);
+    assert.deepEqual(probes(key,files).passed, []);
+    const applied = trial(key,files);
+    assert(!applied.conflict);
+    assert.deepEqual(probes(key,applied.files).failed, []);
+    assert.deepEqual(trial(key,applied.files,true).files,files);
+  });
+}
+
+function upgrade(t, key, change, {active=true, version='9.9.9', cached=true} = {}) {
+  const fx = fixture(t);
+  const {dir,write} = fx;
+  const spec = specs[key];
+  const files = source(key);
+  const patched = trial(key,files).files;
+  const entry = Object.keys(files)[0];
+  const replacement = change(files[entry],patched[entry]);
+  const base = 'npm/node_modules/'+spec.package+'/';
+  write(base+'package.json',JSON.stringify({name:spec.package,version:spec.version}));
+  for (const [path,text] of Object.entries(active ? patched : files)) if(text !== null) write(base+path,text);
+  write('replacement/'+spec.package+'/package.json',JSON.stringify({name:spec.package,version}));
+  write('replacement/'+spec.package+'/'+entry,replacement);
+  if (cached) {
+    write('package/'+entry,replacement);
+    execFileSync('tar',['-czf','clean.tgz','package'],{cwd:dir});
+  }
+  const meta = {name:spec.package,version,filename:'clean.tgz',integrity:'fixture',files:[{path:entry}]};
+  write('bin/npm', `#!/bin/sh
+set -e
+[ "$1" = pack ] && [ "$3" = --offline ] && [ "$4" = --ignore-scripts ] || exit 1
+cp "$HOME/clean.tgz" .
+echo '${JSON.stringify([meta])}'
+`);
+  return {...fx,replacement,installed:()=>read(join(dir,base+entry)),patched:patched[entry]};
+}
+integration('version-only update restores identical original and stays idempotent', t => {
+  const fx=upgrade(t,'todo',s=>s);
+  const result=fx.run();
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  assert.equal(fx.installed(),fx.patched);
+  assert.equal(fx.run('',[],'audit.mjs').status,0);
+});
+integration('compatible upstream edit is preserved through forward and reverse checks', t => {
+  const fx=upgrade(t,'todo',s=>'// unrelated change\n'+s);
+  const result=fx.run();
+  assert.equal(result.status,0,result.stdout+result.stderr);
+  assert.equal(fx.installed(),'// unrelated change\n'+fx.patched);
+  assert.equal(fx.run('',[],'audit.mjs').status,0);
+});
+integration('upstream behavior without identical diff is flagged for retirement', t => {
+  const fx=upgrade(t,'todo',(_,patched)=>patched.replace('const threshold =','const threshold = /* upstream */'));
+  const result=fx.run();
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/上游原版已通过.*scroll-hide/);
+  assert.equal(fx.installed(),fx.replacement);
+});
+integration('release notes can flag replacement outside the patched file', t => {
+  const fx=upgrade(t,'todo',s=>s);
+  fx.write('replacement/'+specs.todo.package+'/CHANGELOG.md','## [9.9.9]\nHide todo overlay on scroll.');
+  const result=fx.run();
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/CHANGELOG.*原生替代/);
+  assert.equal(fx.installed(),fx.replacement);
+});
+integration('partially adopted footer stops the entire patch chain', t => {
+  const fx=upgrade(t,'footer',(_,patched)=>patched.replace('function apiTierHint(', 'function anotherHint('));
+  const result=fx.run();
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/部分行为已存在.*live-average.*context-tier/);
+  assert.equal(fx.installed(),fx.replacement);
+});
+for (const [name, scenario, change, options, code] of [
+  ['update failure','fail',s=>s,{},9],
+  ['host change','host',s=>s,{},2],
+  ['inactive patch','',s=>s,{active:false},2],
+  ['missing npm baseline','',s=>'// changed\n'+s,{cached:false},2],
+  ['conflicting source','',()=> 'export class TodoOverlay {}',{},2],
+  ['behavior broken after clean apply','',s=>s+'\ninvalid syntax }',{},2],
+]) integration(`do not write on ${name}`,t=>{
+  const fx=upgrade(t,'todo',change,options);
+  const result=fx.run(scenario);
+  assert.equal(result.status,code,result.stdout+result.stderr);
+  assert.match(result.stdout+result.stderr,/skill:junlin-check-patches/);
+  assert.equal(fx.installed(),fx.replacement);
+});

@@ -6,6 +6,47 @@
 
 > 读一下 junlin-settings/PROMPT.md，按里面的步骤先检查这台机器，给我一个迁移方案，确认后再改。
 
+## 平时就用这两个手动 Skill
+
+两个 Skill 只放在本仓 `.agents/skills/`，不安装到全局。在本仓目录启动 Pi，确认信任本项目后调用；已在本仓打开的会话用 `/reload`。
+
+| 场景 | 在 Pi 里输入 |
+| --- | --- |
+| 刚升级 Pi 或插件，判断哪些补丁仍需要、哪些可以退休 | `/skill:junlin-check-patches` |
+| 新装了插件，想把选择记到仓库 | `/skill:junlin-update-settings 把刚装的插件列出来，先别改` |
+| 某个插件不好用 | `/skill:junlin-update-settings 我想停用某插件，看看哪些配置和补丁受影响` |
+
+第二个方向是**本机 → 仓库**。从仓库配置一台新机器仍然用 PROMPT.md。两个 Skill 都设了 `disable-model-invocation: true`，不进入默认的模型 Skill 清单；手动调用后才把指令放入对话。
+
+```sh
+# 可选：在本仓根目录安装用户级命令，不覆盖已有命令
+mkdir -p ~/.local/bin
+ln -s "$PWD/piup.mjs" ~/.local/bin/piup
+command -v piup
+```
+
+只有 `piup` 在任意终端目录可用。确保 `~/.local/bin` 在 PATH 中。命令通过软链接指向本仓，移动仓库后需重新链接。卸载时只删除该软链接。
+
+### 终端更新
+
+```sh
+piup
+```
+
+只记一个命令。它先记录当前补丁，再运行 `pi update --all`，最后按包复核。不会替换 `pi`、修改 shell 配置、调用大模型或提交代码。普通 `pi update` 不会经过它。若只想检查，进仓库运行 `node audit.mjs`，不要运行 `piup`。
+
+| 检查结果 | 怎么处理 |
+| --- | --- |
+| 文件 SHA-256 和行为都符合已打补丁状态 | 不写入 |
+| 版本变了，但反向移除补丁可以还原 npm 原版，行为也符合 | 保留，不重复打 |
+| 更新前已启用，更新后回到干净原版 | 在临时目录试打，检查行为，再反向验证能否无损还原；通过才恢复 |
+| 上游原版通过全部或部分行为检查，或新版本 CHANGELOG 命中相关功能 | 提示可能已原生替代，先不写；CC 三个补丁是一个整体 |
+| Pi 本体变了、压缩插件目标源码变了、缺少可信基准、原先未启用、冲突或测试失败 | 保留更新后的状态，提示复核，不自动移植 |
+
+出现提示时，在本仓启动 Pi，输入 `/skill:junlin-check-patches`。退出码 2 表示需要复核；更新本身失败则保留原命令失败码，不重打。恢复按包处理，不能回滚 `pi update` 本身；有未记录的本地改动请先另存。
+
+目前支持标准用户级 npm 目录，使用 Node.js 24+、Git、npm 和 tar。版本变化时优先按目标文件指纹判断；需要干净对照时只用 `npm pack --offline --ignore-scripts` 读取精确版本，不在真实目录解包。行为探针在权限受限的 Node 子进程中用模拟事件检查关键片段，不连接账号。它依赖可识别的源码结构，不等于完整 UI、网络或宿主兼容性测试。Pi 本体变化及行为相似但实现不同的情况需要人工判断，不自动删除补丁。
+
 ## 在新机器和已有机器之间同步
 
 `inventory.json` 是参考清单，包含 16 个全局 Pi 包、一个本地扩展、19 个共享 Skills 和两个插件自带的 Skills。版本用于比较，不是让新机器全部锁版本。执行 `node check.mjs` 对照配置来源、标准安装路径和 Skill 文件是否存在，不会运行插件，也不会列出机器上其他包的私有地址。存在不等于已加载，最终还要用 `pi list` 和实际会话确认。
@@ -48,16 +89,9 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 
 `node plugins.mjs` 默认只检查。比如只想要 Todo 的效果，安装 npm 原版后运行 `node plugins.mjs --apply todo`。补丁、基准和目标 SHA-256 在 `patches/plugins/`；许可在 `notices/`。若还配置了旧 fork，请先确认原分支已推送、无本地改动，检查项目中的禁用规则，验证 npm 版本和补丁可用后再卸载旧来源，恢复加载顺序和过滤。不要同时加载两份实现。
 
-### 更新之后
+### 手动维护基准
 
-```sh
-pi update --extensions
-node check.mjs
-node plugins.mjs
-node sync.mjs footer
-```
-
-**Pi 不会自动重打补丁。** 如果预览提示可应用，按需执行 `node plugins.mjs --apply name todo compact` 或 `node sync.mjs --apply footer`。不用的项不要选。脚本逐包处理，不是跨包事务。若上游升级，先在干净目录解包新版本，对比是否已合入功能，移植剩余改动，重生成 diff、前后哈希和版本号，跑回归测试。不要为了通过校验只改哈希。重新加载前确认没有意外差异。
+首次安装走 `plugins.mjs`、`sync.mjs` 的严格版本检查。升级后用 `node audit.mjs` 判断当前状态；即使兼容新版已经通过，旧基线的安装脚本仍会拒绝未知版本，这是有意的。若要把兼容版本推广到新机器，先复核原生支持，再更新 diff、指纹和测试，不要只改版本号或哈希。
 
 ## CC Style 本地补丁
 
@@ -76,4 +110,4 @@ node sync.mjs footer
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
 
-本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs`。要额外验证原版重放，设置 `CC_ORIGINAL` 指向从 npm 1.0.27 解包出的原始 `footer.ts`，测试只在临时副本里写入。
+本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。
