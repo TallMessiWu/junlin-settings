@@ -41,6 +41,12 @@ modelRegistry.registerProvider('offline', {
 const ctx = { cwd: process.cwd(), getSystemPrompt: () => 'offline', isProjectTrusted: () => false, sessionManager: SessionManager.inMemory(), modelRegistry,
   model: modelRegistry.find('offline', 'fixture'), hasUI: false, ui: { notify: noop, setWidget: noop } };
 assert.ok(ctx.model);
+if (process.argv[3]) {
+  const { workflowSession } = await import('./workflow-session.mjs');
+  const summary = await workflowSession(sdk, ctx.model, tools.get('SubagentWorkflow'), process.argv[3]);
+  await new Promise(resolve => process.stdout.write(JSON.stringify(summary), resolve));
+  process.exit(0);
+}
 const result = await agent.execute('fixture', { description: 'offline', prompt: 'offline',
   subagent_type: 'Explore', run_in_background: false }, undefined, noop, ctx);
 assert.match(JSON.stringify(result.content), /offline-result/);

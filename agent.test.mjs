@@ -29,7 +29,125 @@ function machine(t, version = '0.27.0') {
   return { cwd, root, config, project, env, run };
 }
 
+function workflowMachine(t) {
+  const m = machine(t);
+  const dir = join(m.root, 'npm/node_modules', pkg, 'skills/workflow-authoring');
+  mkdirSync(dir, { recursive: true });
+  const skill = join(dir, 'SKILL.md');
+  writeFileSync(skill, '---\nname: workflow-authoring\n---\nReference for scripts');
+  return { ...m, skill };
+}
+
+test('Workflow 缺少配套 Skill、空文档或链接时预览和应用均停止', t => {
+  const { run, skill, config, project } = workflowMachine(t);
+  const original = { workflowToolExposure: 'inline', other: true };
+  save(config, original);
+  rmSync(skill);
+  for (const args of [['workflow'], ['--apply', 'workflow']]) {
+    const result = run(...args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /workflow-authoring/);
+  }
+  for (const content of ['  ', '---\nname: workflow-authoring\n---\n', '---\nname: other\n---\nOther']) {
+    writeFileSync(skill, content);
+    assert.equal(run('--apply', 'workflow').status, 1);
+  }
+  rmSync(skill);
+  symlinkSync(project, skill);
+  assert.match(run('--apply', 'workflow').stderr, /链接/);
+  assert.deepEqual(read(config), original);
+});
+
+test('Workflow 按用户和项目 defaultTools 检查 read，不替用户放开限制', t => {
+  const { run, root, cwd, config } = workflowMachine(t);
+  const user = join(root, 'settings.json');
+  const project = join(cwd, '.pi/settings.json');
+  for (const defaultTools of [['-read'], ['bash'], [], ['read', '-bash'], 'read']) {
+    save(user, { defaultTools });
+    assert.match(run('workflow').stderr, /read|defaultTools/);
+    assert.equal(run('--apply', 'workflow').status, 1);
+    assert.deepEqual(read(user), { defaultTools });
+  }
+  save(user, { defaultTools: ['bash'] });
+  save(project, { defaultTools: ['+read'] });
+  const preview = run('workflow');
+  assert.equal(preview.status, 1);
+  assert.match(preview.stdout, /项目.*settings.json/);
+  assert.match(preview.stdout, /read.*可用/);
+  assert.match(run('--apply', 'workflow').stderr, /用户.*read/);
+  save(user, { defaultTools: ['+codemode'] });
+  assert.equal(run('workflow').status, 0);
+  save(project, { defaultTools: ['-read'] });
+  assert.match(run('--apply', 'workflow').stderr, /read/);
+  assert.ok(!existsSync(config));
+});
+
+test('Workflow 与 Agent 在同一配置独立应用、重放、回退，缺文档也能撤销', t => {
+  const { run, skill, config } = workflowMachine(t);
+  const original = { other: [1], workflowToolExposure: 'inline' };
+  save(config, original);
+  const ok = (...args) => {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.match(ok('workflow'), /inline.*skill/);
+  assert.deepEqual(read(config), original);
+  ok('--apply', 'workflow');
+  assert.deepEqual(read(config), { ...original, workflowToolExposure: 'skill' });
+  ok('--apply', 'agent');
+  const inode = statSync(config).ino;
+  assert.match(ok('--apply', 'workflow'), /已一致/);
+  assert.equal(statSync(config).ino, inode);
+  ok('--rollback', 'agent');
+  assert.deepEqual(read(config), { ...original, workflowToolExposure: 'skill' });
+  ok('--apply', 'agent');
+  rmSync(skill);
+  ok('--rollback', 'workflow');
+  assert.deepEqual(read(config), { ...original, toolDescriptionMode: 'compact' });
+  ok('--rollback', 'agent');
+  assert.deepEqual(read(config), original);
+});
+
+test('Workflow 不改变项目覆盖、显式禁用或 deferred 策略', t => {
+  const { run, config, project } = workflowMachine(t);
+  for (const [user, local, reason] of [
+    [{}, { workflowToolExposure: 'inline' }, /项目覆盖.*inline/],
+    [{}, { workflowToolExposure: 'skill' }, /项目覆盖.*skill/],
+    [{ workflowsEnabled: false }, {}, /workflowsEnabled/],
+    [{}, { workflowsEnabled: false }, /workflowsEnabled/],
+    [{ workflowToolExposure: 'deferred' }, {}, /deferred/],
+  ]) {
+    save(config, user);
+    save(project, local);
+    const preview = run('workflow');
+    assert.match(preview.stdout + preview.stderr, reason);
+    assert.equal(run('--apply', 'workflow').status, 1);
+    assert.deepEqual(read(project), local);
+    assert.deepEqual(read(config), user);
+  }
+});
+
 const fixture = process.env.SUBAGENTS_FIXTURE;
+test('真实 Workflow 新会话保留参数与授权，普通请求零读取，授权后先读再模拟执行', { skip: !fixture }, t => {
+  const { cwd, env, run, skill: skillPath } = workflowMachine(t);
+  writeFileSync(skillPath, readFileSync(join(fixture, 'skills/workflow-authoring/SKILL.md')));
+  const probe = fileURLToPath(new URL('./scripts/agent-session.mjs', import.meta.url));
+  function session(mode) {
+    const result = spawnSync(process.execPath, ['--experimental-import-meta-resolve', probe, resolve(fixture), mode],
+      { cwd, env, encoding: 'utf8', timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout.trim().split('\n').at(-1));
+  }
+  const inline = session('inline');
+  assert.equal(run('--apply', 'workflow').status, 0);
+  const skill = session('skill');
+  assert.ok(skill.parameters.properties.script);
+  assert.deepEqual(skill.parameters, inline.parameters);
+  assert.ok(skill.length < inline.length);
+  assert.deepEqual(skill.calls, ['read', 'SubagentWorkflow']);
+});
+
 test('真实插件新会话：Agent 可见、参数不变、显式调用一次直接返回', { skip: !fixture }, t => {
   const { cwd, env, run } = machine(t);
   const probe = fileURLToPath(new URL('./scripts/agent-session.mjs', import.meta.url));

@@ -49,6 +49,7 @@ const modules = {
   usage: ['pi-usage.json'],
   footer: null,
   agent: null,
+  workflow: null,
 };
 
 function plan(name) {
@@ -89,20 +90,20 @@ function apply({ path, before, after }) {
 }
 
 const args = process.argv.slice(2);
-const rollback = args.length === 2 && args[0] === '--rollback' && args[1] === 'agent';
+const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow'].includes(args[1]);
 const write = rollback || args[0] === '--apply';
 const confirm = write && args.length === 3 && args[1] === 'agent' && args[2] === '--confirm';
 const selected = confirm ? ['agent'] : write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
-  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer|agent]');
-  console.error('node sync.mjs --apply agent [--confirm] | --rollback agent');
+  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer|agent|workflow]');
+  console.error('node sync.mjs --apply agent [--confirm] | --rollback agent|workflow');
   process.exit(2);
 }
 console.log(write ? '写入单个模块：' : '只读预览：', agent);
 for (const name of selected.length ? selected : Object.keys(modules)) {
   try {
-    if (name === 'agent') {
-      syncSubagents(agent, { write, confirm, rollback, apply });
+    if (name === 'agent' || name === 'workflow') {
+      syncSubagents(agent, { name, write, confirm, rollback, apply });
       continue;
     }
     const change = plan(name);

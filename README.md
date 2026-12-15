@@ -71,6 +71,7 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | 模块 | 内容 | 前提 |
 | --- | --- | --- |
 | `agent` | 只将 `subagents.json` 的 `toolDescriptionMode` 设为 `compact` | 标准 npm 布局，`@tintinweb/pi-subagents@0.27.0`，见下文 |
+| `workflow` | 只将 `subagents.json` 的 `workflowToolExposure` 设为 `skill` | 同上，另需包内 `workflow-authoring` 和 `read` |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
 | `style` | `config/pi-cc-extensions.json`，含 Diff、折叠、双行 Footer、Nerd Font | 已安装 CC Style |
@@ -79,6 +80,22 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | `usage` | 启用 Codex 辅助查询 ChatGPT 套餐额度 | `@narumitw/pi-usage`，用户确认两个登录为同一账号和 workspace 后才可运行 `CONFIRM_SAME_WORKSPACE=yes node sync.mjs --apply usage` |
 
 参考环境：Pi 1.10.0、CC Style 1.0.27、Pi Usage 0.71.3、OpenAI Long Context 0.8.0。不要为套补丁而降级。这里不存认证文件、聊天记录或整份 settings.json。
+
+### Workflow 按需读取与回退
+
+在目标机器的目标项目目录执行，`SYNC` 指向本仓 `sync.mjs`。无需先应用 `agent`。
+
+```sh
+node "$SYNC" workflow             # 预览插件、项目覆盖、配套 Skill 和 read
+node "$SYNC" --apply workflow     # 仅从默认或显式 inline 切换
+node "$SYNC" --rollback workflow  # 只恢复原字段，不影响 Agent 和其他编辑
+```
+
+与 `agent` 共用 Pi 根和版本检查，独立保留本机 `.workflow-skill.rollback.json`（0600，勿分享）。重复应用不刷新记录；字段发生后续修改时停止回退。即使 Skill 或 read 后来不可用也可回退。缺失或异常时先检查插件包内 `skills/workflow-authoring/SKILL.md`；不安装、不修改技能或工具策略。保留 `deferred`、禁用的 Workflow 和项目 `.pi/subagents.json` 暴露覆盖；如仅需调整全局默认值，在无覆盖目录重新预览。
+
+按 Pi 1.10.0 检查用户及项目 `.pi/settings.json` 的 `defaultTools`（用户文件在 Pi 根），两处都要能用 `read`；仅项目加回不够。无法确认直接读取时（如 Codemode only）停止。静态预览看不到运行时过滤、扩展冲突或权限，请在新会话确认 `read` 和 `SubagentWorkflow` 均可用，否则回退。
+
+普通任务不带整篇教程，也无需额外读取。入口和参数保留，仅用户明确要求编排、调用指示执行的 Skill/命令或指定已保存的工作流时才可使用。首次编写脚本通常多 **1 次 read** 和相应的模型续轮，已有参考可复用；跳过文档可能写错脚本 API 或恢复逻辑。`SUBAGENTS_FIXTURE` 用法见下，`agent.test.mjs` 还对照 inline/skill 新会话，使用真实插件声明、Pi 循环与 read，模拟模型响应和 Workflow 执行。无夹具时跳过会话探针；未验证真实模型是否遵循指引、计费或缓存。
 
 ### Agent 精简与回退
 
