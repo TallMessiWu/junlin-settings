@@ -41,7 +41,7 @@ test('RPIV 2.16.0 注册前后 Schema 和暴露不变，直接调用 Todo 与 As
   t.after(() => hooks.deregister());
   const { registerTodoTool } = await import(join(root, 'rpiv-todo/todo.ts'));
   const { registerAskUserQuestionTool } = await import(join(root, 'rpiv-ask-user-question/ask-user-question.ts'));
-  const tools = {};
+  const tools = {}, original = {};
   const pi = { registerTool(tool) { tools[tool.name] = tool; }, appendEntry() {}, events: { on() {}, emit() {} } };
   for (const [key, name, register] of [['todo', 'todo', registerTodoTool], ['ask', 'ask_user_question', registerAskUserQuestionTool]]) {
     const pkg = 'rpiv-' + name.replaceAll('_', '-');
@@ -49,8 +49,8 @@ test('RPIV 2.16.0 注册前后 Schema 和暴露不变，直接调用 Todo 与 As
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest(pkg)));
     register(pi);
-    const before = tools[name];
-    execFileSync(process.execPath, [fileURLToPath(new URL('./rpiv-sync.mjs', import.meta.url)), '--apply', key], { env, cwd: home });
+    const before = original[name] = tools[name];
+    execFileSync(process.execPath, [fileURLToPath(new URL('./sync.mjs', import.meta.url)), '--apply', key], { env, cwd: home });
     register(pi);
     const after = tools[name];
     assert.deepEqual(after.parameters, before.parameters);
@@ -59,7 +59,12 @@ test('RPIV 2.16.0 注册前后 Schema 和暴露不变，直接调用 Todo 与 As
     assert.ok(size(after) < size(before));
     t.diagnostic(`${name}: ${size(before)} → ${size(after)} chars`);
   }
-  const ctx = { sessionManager: { getSessionId: () => 'test' }, mode: 'rpc', hasUI: true,
+  await exercise(original, 'original');
+  await exercise(tools, 'stage1');
+});
+
+async function exercise(tools, sessionId) {
+  const ctx = { sessionManager: { getSessionId: () => sessionId }, mode: 'rpc', hasUI: true,
     ui: { select(title, choices) { assert.match(title, /example/); return choices[0]; }, input: () => '1,2; custom' } };
   const call = (name, params) => tools[name].execute('test', params, undefined, undefined, ctx);
   const todo = args => call('todo', args);
@@ -84,4 +89,4 @@ test('RPIV 2.16.0 注册前后 Schema 和暴露不变，直接调用 Todo 与 As
     const rejected = await call('ask_user_question', { questions: [{ ...questions[0], options: invalid }] });
     assert.ok(rejected.details.error);
   }
-});
+}

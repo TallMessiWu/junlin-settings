@@ -68,7 +68,7 @@ function replace(path, original, next, mode) {
   }
 }
 
-function sync(key) {
+export function syncRpiv(key, { apply, rollback, confirm = false }) {
   const name = names[key];
   const pkg = join(agent, 'npm/node_modules/@juicesharp', name, 'package.json');
   if (!inspect(pkg)) throw Error(`未安装 @juicesharp/${name}，请先检查 Pi 安装根`);
@@ -120,7 +120,7 @@ function sync(key) {
   const conflicts = changes.filter(k => Object.hasOwn(current, k));
   if (conflicts.length) {
     console.log('自定义字段冲突：', conflicts.join(', '));
-    if (apply && process.env.CONFIRM_RPIV !== key) throw Error(`确认覆盖需 CONFIRM_RPIV=${key}`);
+    if (apply && !confirm && process.env.CONFIRM_RPIV !== key) throw Error(`确认覆盖需 CONFIRM_RPIV=${key}`);
   }
   if (!apply) return;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -139,18 +139,20 @@ function sync(key) {
   console.log('已更新', path);
 }
 
-const args = process.argv.slice(2);
-const apply = args[0] === '--apply';
-const rollback = args[0] === '--rollback';
-const selected = apply || rollback ? args.slice(1) : args;
-if (((apply || rollback) && selected.length !== 1) || selected.some(x => !Object.hasOwn(names, x))) {
-  console.error('node rpiv-sync.mjs [--apply|--rollback] [todo|ask]');
-  process.exit(2);
-}
-console.log(rollback ? '回退单个模块：' : apply ? '写入单个模块：' : '只读预览：', agent);
-for (const key of selected.length ? selected : Object.keys(names)) {
-  try { sync(key); } catch (error) {
-    console.error(key, error.message);
-    process.exitCode = 1;
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const apply = args[0] === '--apply';
+  const rollback = args[0] === '--rollback';
+  const selected = apply || rollback ? args.slice(1) : args;
+  if (((apply || rollback) && selected.length !== 1) || selected.some(x => !Object.hasOwn(names, x))) {
+    console.error('node rpiv-sync.mjs [--apply|--rollback] [todo|ask]');
+    process.exit(2);
+  }
+  console.log(rollback ? '回退单个模块：' : apply ? '写入单个模块：' : '只读预览：', agent);
+  for (const key of selected.length ? selected : Object.keys(names)) {
+    try { syncRpiv(key, { apply, rollback }); } catch (error) {
+      console.error(key, error.message);
+      process.exitCode = 1;
+    }
   }
 }

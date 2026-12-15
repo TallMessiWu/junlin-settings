@@ -142,7 +142,7 @@ piup
 
 ## 自己操作
 
-需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。脚本不会安装插件。缺少 CC 时 `footer` 检查会报错，其他模块仍会列出。
+需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
 
 ```sh
 node sync.mjs model                 # 预览默认 Provider 和模型
@@ -152,12 +152,14 @@ node sync.mjs --apply style         # 只合并 CC Style 配置
 node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下文
 ```
 
-一次只写一个模块。JSON 按顶层键合并，**同名键会替换，包含整个数组**。比如工作机有自己的 Footer 排列，可以不执行 `--apply style`，让 Agent 只合并你想要的键。脚本只支持标准 JSON，拒绝写入符号链接。先让 Pi 完成正在运行的任务，改完 `/reload`，必要时重启。
+一次只写一个模块。除 Todo / Ask 按 guidance 子字段合并外，JSON 按顶层键合并，**同名键会替换，包含整个数组**。比如工作机有自己的 Footer 排列，可以不执行 `--apply style`，让 Agent 只合并你想要的键。脚本只支持标准 JSON，拒绝写入符号链接。先让 Pi 完成正在运行的任务，改完 `/reload`，必要时重启。
 
 | 模块 | 内容 | 前提 |
 | --- | --- | --- |
 | `agent` | 只将 `subagents.json` 的 `toolDescriptionMode` 设为 `compact` | 标准 npm 布局，`@tintinweb/pi-subagents@0.27.0`，见下文 |
 | `workflow` | 只将 `subagents.json` 的 `workflowToolExposure` 设为 `skill` | 同上，另需包内 `workflow-authoring` 和 `read` |
+| `todo` | 仅精简 `guidance.promptGuidelines` | [RPIV 2.16.0，检查 XDG 根和数组冲突](rpiv-sync.md) |
+| `ask` | 精简 `guidance.description` 和 `guidance.promptGuidelines` | [RPIV 2.16.0](rpiv-sync.md) |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
 | `model` | 全局默认 `openai-codex/gpt-6.3-astra`，不改思考强度、项目覆盖或登录 | 先用 `pi auth check --provider openai-codex --no-refresh` 和 `pi --list-models gpt-6.3-astra` 核实 |
@@ -241,4 +243,4 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
 
-本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs agent.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。
+本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs agent.test.mjs rpiv-sync.test.mjs rpiv-tools.test.mjs context.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。

@@ -2,18 +2,14 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 
-// Real plugin declaration, Pi agent loop and read tool. Never install the real workflow executor.
-export async function workflowSession(sdk, model, workflow, mode) {
+// Script only the provider's choice. Use the real Pi loop and check the returned tool results.
+export async function scriptedSession(sdk, model, tools) {
   const { Agent } = await sdk('pi-agent-core');
-  const { createReadTool } = await sdk('pi-coding-agent');
   const { createAssistantMessageEventStream } = await sdk('pi-ai');
   const calls = [];
   const requests = [];
-  const tool = { ...workflow, async execute() {
-    return { content: [{ type: 'text', text: 'mock-result' }] };
-  } };
   const session = new Agent({
-    initialState: { model, tools: [createReadTool(process.cwd()), tool] },
+    initialState: { model, tools },
     async beforeToolCall({ toolCall }) { calls.push(toolCall.name); },
     streamFn(model, context) {
       requests.push(context.messages.slice());
@@ -32,6 +28,16 @@ export async function workflowSession(sdk, model, workflow, mode) {
   assert.equal(requests.length, 1);
   assert.deepEqual(calls, []);
   const visible = requests[0][0].toolsAdded;
+  return { session, responses, visible, requests, calls };
+}
+
+// Never install the real workflow executor.
+export async function workflowSession(sdk, model, workflow, mode) {
+  const { createReadTool } = await sdk('pi-coding-agent');
+  const tool = { ...workflow, async execute() {
+    return { content: [{ type: 'text', text: 'mock-result' }] };
+  } };
+  const { session, responses, visible, requests, calls } = await scriptedSession(sdk, model, [createReadTool(process.cwd()), tool]);
   const { description, parameters } = visible.find(t => t.name === 'SubagentWorkflow');
   assert.ok(/user.*explicit/i.test(description) && /do not call/i.test(description));
   assert.ok(/slash command/i.test(description) && /saved workflow/i.test(description));
@@ -43,13 +49,15 @@ export async function workflowSession(sdk, model, workflow, mode) {
     assert.ok(visible.some(t => t.name === 'read'));
     assert.ok(description.includes(path) && /before writing.*read/i.test(description));
     assert.ok(!JSON.stringify(requests[0]).includes(JSON.stringify(tail).slice(1, -1)));
-    responses.push({ type: 'toolCall', id: 'first', name: 'read', arguments: { path } },
-      { type: 'toolCall', id: 'second', name: 'SubagentWorkflow', arguments: { script: 'export const meta = {name:"demo",description:"test"};' } });
-    await session.prompt('Write and run a workflow with multiple agents.');
+    responses.push({ type: 'toolCall', id: 'first', name: 'read', arguments: { path } });
+  }
+  responses.push({ type: 'toolCall', id: 'second', name: 'SubagentWorkflow', arguments: { script: 'export const meta = {name:"demo",description:"test"};' } });
+  await session.prompt('Write and run a workflow with multiple agents.');
+  if (mode === 'skill') {
     const result = requests[2].at(-1);
     assert.equal(result.toolName, 'read');
     assert.ok(result.content[0].text.includes(reference));
-    assert.equal(requests[3].at(-1).content[0].text, 'mock-result');
   }
+  assert.equal(requests.at(-1).at(-1).content[0].text, 'mock-result');
   return { parameters, length: description.length, calls };
 }

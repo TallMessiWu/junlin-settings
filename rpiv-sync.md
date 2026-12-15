@@ -1,6 +1,6 @@
 # 单机精简 Todo / Ask（#4）
 
-在目标机器上运行独立入口。先核对输出中的 Pi 根、版本、配置路径和字段，再选一个模块；不传模块预览两项。未接入共享 `sync.mjs`。
+在目标机器上用 `node sync.mjs todo ask` 预览两项。先核对输出中的 Pi 根、版本、配置路径和字段，再选一个模块。共享入口支持 `node sync.mjs --apply ask`、确认冲突后的 `node sync.mjs --apply ask --confirm` 和 `node sync.mjs --rollback ask`（Todo 替换为 `todo`）。下列独立入口仍可用，两个入口共用同一份回退记录和按模块匹配的 `CONFIRM_RPIV`；独立入口不传模块仅预览这两项。
 
 ```sh
 node rpiv-sync.mjs

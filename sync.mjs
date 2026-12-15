@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { syncRpiv } from './rpiv-sync.mjs';
 import { syncSubagents } from './subagents-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,8 @@ const modules = {
   footer: null,
   agent: null,
   workflow: null,
+  todo: null,
+  ask: null,
 };
 
 function plan(name) {
@@ -91,18 +94,22 @@ function apply({ path, before, after }) {
 }
 
 const args = process.argv.slice(2);
-const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow'].includes(args[1]);
+const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow', 'todo', 'ask'].includes(args[1]);
 const write = rollback || args[0] === '--apply';
-const confirm = write && args.length === 3 && args[1] === 'agent' && args[2] === '--confirm';
-const selected = confirm ? ['agent'] : write ? args.slice(1) : args;
+const confirm = write && args.length === 3 && ['agent', 'todo', 'ask'].includes(args[1]) && args[2] === '--confirm';
+const selected = confirm ? [args[1]] : write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
   console.error(`node sync.mjs [--apply] [${Object.keys(modules).join('|')}]`);
-  console.error('node sync.mjs --apply agent [--confirm] | --rollback agent|workflow');
+  console.error('node sync.mjs --apply agent|todo|ask [--confirm] | --rollback agent|workflow|todo|ask');
   process.exit(2);
 }
 console.log(write ? '写入单个模块：' : '只读预览：', agent);
 for (const name of selected.length ? selected : Object.keys(modules)) {
   try {
+    if (name === 'todo' || name === 'ask') {
+      syncRpiv(name, { apply: write && !rollback, rollback, confirm });
+      continue;
+    }
     if (name === 'agent' || name === 'workflow') {
       syncSubagents(agent, { name, write, confirm, rollback, apply });
       continue;

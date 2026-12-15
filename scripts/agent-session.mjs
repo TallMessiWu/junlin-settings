@@ -47,9 +47,16 @@ if (process.argv[3]) {
   await new Promise(resolve => process.stdout.write(JSON.stringify(summary), resolve));
   process.exit(0);
 }
-const result = await agent.execute('fixture', { description: 'offline', prompt: 'offline',
-  subagent_type: 'Explore', run_in_background: false }, undefined, noop, ctx);
-assert.match(JSON.stringify(result.content), /offline-result/);
-assert.equal(calls, 1);
+const { scriptedSession } = await import('./workflow-session.mjs');
+const delegate = { ...agent, execute: (id, args, signal) => agent.execute(id, args, signal, noop, ctx) };
+const probe = await scriptedSession(sdk, ctx.model, [delegate]);
+assert.ok(probe.visible.some(tool => tool.name === 'Agent'));
+for (const [index, prompt] of ['Use Agent to inspect the project.', 'Compare two independent subsystems.'].entries()) {
+  probe.responses.push({ type: 'toolCall', id: `delegate-${index}`, name: 'Agent', arguments: {
+    description: 'offline', prompt, subagent_type: 'Explore', run_in_background: false } });
+  await probe.session.prompt(prompt);
+  assert.match(JSON.stringify(probe.requests.at(-1).at(-1).content), /offline-result/);
+  assert.equal(calls, index + 1);
+}
 // The extension keeps background timers alive after returning a result.
-process.stdout.write(JSON.stringify({ parameters: agent.parameters, length: agent.description.length }), () => process.exit(0));
+process.stdout.write(JSON.stringify({ parameters: agent.parameters, length: agent.description.length, calls: probe.calls }), () => process.exit(0));

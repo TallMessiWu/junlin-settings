@@ -38,6 +38,86 @@ function workflowMachine(t) {
   return { ...m, skill };
 }
 
+function stageMachine(t) {
+  const m = workflowMachine(t);
+  const paths = {};
+  for (const [key, pkg] of [['todo', 'rpiv-todo'], ['ask', 'rpiv-ask-user-question']]) {
+    const name = '@juicesharp/' + pkg;
+    const dir = join(m.root, 'npm/node_modules', name);
+    mkdirSync(dir, { recursive: true });
+    save(join(dir, 'package.json'), { name, version: '2.16.0' });
+    paths[key] = join(m.env.XDG_CONFIG_HOME, pkg, 'config.json');
+  }
+  function check(status, ...args) {
+    const result = m.run(...args);
+    assert.equal(result.status, status, `${args}: ${result.stdout} ${result.stderr}`);
+    return result.stdout + result.stderr;
+  }
+  return { ...m, ...paths, check };
+}
+
+test('共享入口默认只预览，RPIV 冲突限单模块确认，回退保留后续编辑', t => {
+  const m = stageMachine(t);
+  // No CC fixture: default preview still visits both RPIV modules.
+  const preview = m.check(1);
+  assert.match(preview, /todo 2\.16\.0/);
+  assert.match(preview, /ask 2\.16\.0/);
+  assert.ok(!existsSync(m.env.XDG_CONFIG_HOME));
+  mkdirSync(join(m.ask, '..'), { recursive: true });
+  const custom = { promptGuidelines: ['local'], promptSnippet: 'keep' };
+  save(m.ask, { guidance: custom });
+  assert.match(m.check(0, 'ask'), /冲突/);
+  m.env.CONFIRM_RPIV = 'todo';
+  m.check(1, '--apply', 'ask');
+  m.check(2, '--apply', 'ask', 'todo');
+  assert.deepEqual(read(m.ask).guidance, custom);
+  m.check(0, '--apply', 'ask', '--confirm');
+  const applied = read(m.ask);
+  assert.equal(applied.guidance.promptSnippet, 'keep');
+  assert.ok(applied.guidance.description);
+  save(m.ask, { ...applied, later: true });
+  m.check(0, '--rollback', 'ask');
+  assert.deepEqual(read(m.ask), { guidance: custom, later: true });
+  assert.ok(!existsSync(m.todo));
+});
+
+test('两台机器正反序组合：部分应用、失败后重试、重复执行与独立撤销', t => {
+  const clean = stageMachine(t), local = stageMachine(t);
+  const modules = ['agent', 'workflow', 'todo', 'ask'];
+  const override = { toolDescriptionMode: 'full' };
+  save(local.project, override);
+  save(local.config, { workflowsEnabled: true });
+  mkdirSync(join(local.todo, '..'), { recursive: true });
+  const custom = { guidance: { promptGuidelines: ['custom'], promptSnippet: 'local' } };
+  save(local.todo, custom);
+  assert.match(local.check(0, ...modules), /项目覆盖/);
+  for (const key of modules) clean.check(0, '--apply', key);
+  const snapshot = m => [m.config, m.todo, m.ask].map(read);
+  const baseline = snapshot(clean);
+  assert.deepEqual(baseline[0], { toolDescriptionMode: 'compact', workflowToolExposure: 'skill' });
+  assert.ok(!existsSync(local.ask));
+  assert.deepEqual(read(local.todo), custom);
+  local.check(0, '--apply', 'ask');
+  const ask = read(local.ask);
+  local.check(1, '--apply', 'todo');
+  assert.deepEqual(read(local.ask), ask);
+  assert.deepEqual(read(local.todo), custom);
+  assert.deepEqual(read(local.config), { workflowsEnabled: true });
+  local.env.CONFIRM_RPIV = 'todo';
+  for (const key of ['todo', 'workflow', 'agent']) local.check(0, '--apply', key);
+  delete local.env.CONFIRM_RPIV;
+  for (const key of modules) assert.match(local.check(0, '--apply', key), /已一致/);
+  assert.deepEqual(snapshot(local), [{ ...baseline[0], workflowsEnabled: true },
+    { guidance: { ...baseline[1].guidance, promptSnippet: 'local' } }, baseline[2]]);
+  assert.deepEqual(read(local.project), override);
+  local.check(0, '--rollback', 'todo');
+  assert.deepEqual(read(local.todo), custom);
+  local.check(0, '--rollback', 'workflow');
+  assert.deepEqual(read(local.config), { workflowsEnabled: true, toolDescriptionMode: 'compact' });
+  assert.deepEqual(read(local.ask), ask);
+  assert.deepEqual(snapshot(clean), baseline);
+});
+
 test('Workflow 缺少配套 Skill、空文档或链接时预览和应用均停止', t => {
   const { run, skill, config, project } = workflowMachine(t);
   const original = { workflowToolExposure: 'inline', other: true };
@@ -145,10 +225,11 @@ test('真实 Workflow 新会话保留参数与授权，普通请求零读取，�
   assert.ok(skill.parameters.properties.script);
   assert.deepEqual(skill.parameters, inline.parameters);
   assert.ok(skill.length < inline.length);
+  assert.deepEqual(inline.calls, ['SubagentWorkflow']);
   assert.deepEqual(skill.calls, ['read', 'SubagentWorkflow']);
 });
 
-test('真实插件新会话：Agent 可见、参数不变、显式调用一次直接返回', { skip: !fixture }, t => {
+test('真实插件新会话：Agent 可见、参数不变，显式与未点名任务均可脚本委派并返回', { skip: !fixture }, t => {
   const { cwd, env, run } = machine(t);
   const probe = fileURLToPath(new URL('./scripts/agent-session.mjs', import.meta.url));
   function session() {
@@ -161,6 +242,8 @@ test('真实插件新会话：Agent 可见、参数不变、显式调用一次�
   const compact = session();
   assert.deepEqual(compact.parameters, full.parameters);
   assert.ok(compact.length < full.length);
+  assert.deepEqual(full.calls, ['Agent', 'Agent']);
+  assert.deepEqual(compact.calls, full.calls);
 });
 
 test('原子替换失败不改变原文件或留下临时文件，回退失败可重试', t => {
