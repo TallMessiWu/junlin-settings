@@ -148,6 +148,26 @@ test('unsupported, incomplete, preactivated and filtered profiles retain native 
   assert.deepEqual(h.pi.getActiveTools(), [...base, ...names]);
 });
 
+test('an opened marker with a reset loadout recovers through the gate, never by forcing tools', async () => {
+  const first = await host();
+  await first.call(gate);
+  const h = await host({ reason: 'resume', branch: first.branch });
+  assert.deepEqual(h.pi.getActiveTools(), [...base, gate]);
+  await h.call(gate);
+  assert.deepEqual(h.pi.getActiveTools(), [...base, gate, ...names]);
+});
+
+test('an incomplete registry retains only authorized workflows on reset and before first activation', async () => {
+  const first = await host();
+  await first.call(gate);
+  const restored = await host({ reason: 'resume', branch: first.branch, exclude: names[0] });
+  assert.deepEqual(restored.pi.getActiveTools(), [...base, ...names.slice(1)]);
+  const cold = await host();
+  cold.tools[names[0]].exposure = 'hidden';
+  await cold.emit('before_agent_start');
+  assert.deepEqual(cold.pi.getActiveTools(), [...base, ...names.slice(1)]);
+});
+
 test('reload and resume keep order, partial revocation wins over activation, new session starts small', async () => {
   let h = await host();
   const send = provider();
@@ -164,10 +184,57 @@ test('reload and resume keep order, partial revocation wins over activation, new
   h.pi.setActiveTools(revoked);
   send(h, 'revoke');
   await assert.rejects(h.call(gate));
-  assert.deepEqual(h.pi.getActiveTools(), revoked);
+  assert.deepEqual(h.pi.getActiveTools(), revoked.filter(n => n !== gate));
   h = await host({ restored: revoked, reason: 'reload' });
   assert.ok(!h.pi.getActiveTools().includes(names[0]));
   assert.deepEqual((await host({ reason: 'new' })).pi.getActiveTools(), [...base, gate]);
+});
+
+test('startup partial and explicitly filtered profiles are not permission to fill gaps', async () => {
+  for (const restored of [[...base, gate, names[0]], base, ['read', gate]]) {
+    const h = await host({ restored });
+    assert.deepEqual(h.pi.getActiveTools(), restored.filter(n => n !== gate));
+  }
+  const first = await host();
+  await first.call(gate);
+  const h = await host({ reason: 'resume', branch: first.branch });
+  const set = h.pi.setActiveTools;
+  h.pi.setActiveTools = list => set(list.filter(n => n !== names[2]));
+  await assert.rejects(h.call(gate), /filtered/);
+  assert.deepEqual(h.pi.getActiveTools(), [...base, ...names.filter(n => n !== names[2])]);
+});
+
+test('runtime revocation or filtering removes our dead gate and never refills the missing names', async () => {
+  for (const removed of [names, ['bg_result'], [gate], [names[1]]]) {
+    const h = await host();
+    await h.call(gate);
+    const kept = h.pi.getActiveTools().filter(n => !removed.includes(n));
+    h.pi.setActiveTools(kept);
+    await h.emit('before_agent_start');
+    assert.deepEqual(h.pi.getActiveTools(), kept.filter(n => n !== gate));
+    await assert.rejects(h.tools[gate].execute('', {}, null, null, h.ctx));
+  }
+  const h = await host();
+  h.tools[gate].exposure = 'hidden';
+  await h.emit('before_agent_start');
+  assert.deepEqual(h.pi.getActiveTools(), base);
+});
+
+test('a hidden workflow is dropped, while a replacement gate belongs to its new owner', async () => {
+  const h = await host();
+  await h.call(gate);
+  h.tools[names[0]].exposure = 'hidden';
+  h.tools[gate].parameters = { type: 'object' };
+  await h.emit('before_agent_start');
+  assert.deepEqual(h.pi.getActiveTools(), [...base, gate, ...names.slice(1)]);
+});
+
+test('a tree switch cannot reinterpret live revocation as a fresh host reset', async () => {
+  const h = await host();
+  await h.call(gate);
+  h.pi.setActiveTools([...base, gate]);
+  await h.emit('session_tree');
+  assert.deepEqual(h.pi.getActiveTools(), base);
 });
 
 test('command starts outside tool calls: unknown work protects only this activation', async () => {

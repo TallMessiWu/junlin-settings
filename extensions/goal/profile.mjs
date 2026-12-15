@@ -87,7 +87,8 @@ export async function installGoal(pi, factory, source) {
     const allowed = n => !tasks.includes(n) || !available.includes(n) || (enabled ?? state?.tasksEnabled) === true;
     const idle = reclaim && !native && quiet && !calls.size && !running && ctx.isIdle() && !ctx.hasPendingMessages() &&
       state?.runningGoalId === null && state.activeAudit === null && state.goalModalDepth === 0;
-    const keep = live.filter(n => allowed(n) && !(idle && owned.includes(n) && !wanted.includes(n)));
+    const keep = live.filter(n => allowed(n) && !(owned.includes(n) &&
+      ((available.includes(n) && denied.has(n)) || (idle && !wanted.includes(n)))));
     const delta = wanted.filter(n => available.includes(n) && allowed(n) && !denied.has(n) && !live.includes(n));
     if (delta.length) used();
     if (delta.length || keep.length !== live.length) pi.setActiveTools([...keep, ...delta]);

@@ -1,15 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { syncRpiv } from './rpiv-sync.mjs';
+import { agent, syncRpiv } from './rpiv-sync.mjs';
 import { syncSubagents } from './subagents-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
-const agent = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
 const read = path => readFileSync(path, 'utf8');
 const json = path => JSON.parse(read(path));

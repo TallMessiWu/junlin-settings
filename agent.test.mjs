@@ -29,6 +29,14 @@ function machine(t, version = '0.27.0') {
   return { cwd, root, config, project, env, run };
 }
 
+test('不回显非版本号的插件元数据', t => {
+  for (const version of ['0.27.0\nprivateValue', { privateValue: true }]) {
+    const r = machine(t, version).run('agent');
+    assert.equal(r.status, 1);
+    assert.doesNotMatch(r.stdout + r.stderr, /privateValue/);
+  }
+});
+
 function workflowMachine(t) {
   const m = machine(t);
   const dir = join(m.root, 'npm/node_modules', pkg, 'skills/workflow-authoring');
@@ -46,6 +54,7 @@ function stageMachine(t) {
     const dir = join(m.root, 'npm/node_modules', name);
     mkdirSync(dir, { recursive: true });
     save(join(dir, 'package.json'), { name, version: '2.16.0' });
+    writeFileSync(join(dir, 'index.ts'), 'export default () => {}');
     paths[key] = join(m.env.XDG_CONFIG_HOME, pkg, 'config.json');
   }
   function check(status, ...args) {
@@ -55,6 +64,16 @@ function stageMachine(t) {
   }
   return { ...m, ...paths, check };
 }
+
+test('四模块共享字面量 ~/ 指向的安装根', t => {
+  const m = stageMachine(t);
+  m.env.PI_CODING_AGENT_DIR = '~/user';
+  assert.ok(m.check(0, 'agent', 'workflow', 'todo', 'ask').split('\n')[0].endsWith(m.root));
+  m.check(0, '--apply', 'model');
+  assert.ok(existsSync(join(m.root, 'settings.json')));
+  m.check(0, '--apply', 'agent');
+  assert.equal(read(m.config).toolDescriptionMode, 'compact');
+});
 
 test('共享入口默认只预览，RPIV 冲突限单模块确认，回退保留后续编辑', t => {
   const m = stageMachine(t);

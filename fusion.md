@@ -12,7 +12,7 @@ node "$REPO/extensions/fusion/preview.mjs" "$BG"
 
 - 只支持 Pi 1.10.0 和该目录中已安装、可信的 2.6.10。预览核对 manifest 及入口、工厂、Fusion、结果模块的发行文件指纹，不检查账号、不检测远端能力，也不证明整个依赖树可信。缺包、项目另装副本、其他安装布局或预览失败时保留原配置，不安装。运行时版本/指纹不同且入口仍可导入时直接交给原工厂；入口已移除则需手工回退。
 - 检查个人和项目 `packages`、工具过滤、插件功能开关、额外 `-e`、项目可信状态及启动顺序。只在本来允许 Fusion 和 `bg_result` 的范围使用；不能把仅项目启用变成全局启用。不使用重写首条 system、折叠历史、改写声明或反复强制上架的其他扩展。无法独占、已有自定义 profile 或无法验证最终请求时不启用。
-- 只接管 `openai-responses` / `openai-codex-responses` 且模型 `compat.supportsMidConvoSystemMessages` 与 `compat.supportsAdditionalTools` 都明确为 `true` 的路由。不要为通过检查而强填能力。未知、不支持、已发现强制提示、抢先激活或注册不全时告警并保留原生获准工具；恢复时已有撤权限界优先，不补齐缺项。后续权限或所有权变化停止动态激活。运行时不能证明后置扩展或代理没有改写请求。
+- 只接管 `openai-responses` / `openai-codex-responses` 且模型 `compat.supportsMidConvoSystemMessages` 与 `compat.supportsAdditionalTools` 都明确为 `true` 的路由。不要为通过检查而强填能力。未知、不支持、已发现强制提示、抢先激活或注册不全时告警并保留原生获准工具；部分启用时不补齐缺项。新宿主恢复时，若标记为已打开但四项全空、入口和结果工具仍获准且可用，则保留入口供再次激活，不凭标记直接打开。运行中撤权、切树前撤权或宿主拒绝激活时停止动态激活并移除自有入口，不改同名外部工具。运行时不能证明后置扩展或代理没有改写请求。
 
 ## 启用和回退
 

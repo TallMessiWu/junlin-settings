@@ -104,6 +104,20 @@ test('switching to another branch does not forget external revocation or treat o
   assert.deepEqual(h.active, [...base, 'update_goal', 'update_goal_task']);
 });
 
+test('selected branch revocations also remove already live owned management and draft tools', async () => {
+  const h = await host();
+  await h.commands.goal.handler('idea');
+  await h.emit('before_agent_start');
+  await h.call('create_goal');
+  assert.deepEqual(h.active, [...base, ...draft, ...manage]);
+  h.branch.push({ type: 'custom', customType: 'junlin:goal-profile:v1',
+    data: { owned: [], denied: [draft[0], manage[0], tasks[1]] } });
+  await h.emit('session_tree');
+  assert.deepEqual(h.active, [...base, draft[1], tasks[0]]);
+  await h.emit('before_agent_start');
+  assert.deepEqual(h.active, [...base, draft[1], tasks[0]]);
+});
+
 test('tree switch reads current draft and open pool, and a late external activation stops dynamic control', async () => {
   const h = await host();
   h.branch.push({ type: 'custom', customType: 'pi-goal-draft', data: { version: 1 } });

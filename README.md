@@ -143,7 +143,7 @@ piup
 
 ## 自己操作
 
-需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
+需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。`PI_CODING_AGENT_DIR` 中的字面量 `~/` 按当前用户主目录展开。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
 
 ```sh
 node sync.mjs model                 # 预览默认 Provider 和模型
@@ -181,7 +181,7 @@ node "$SYNC" --apply workflow     # 仅从默认或显式 inline 切换
 node "$SYNC" --rollback workflow  # 只恢复原字段，不影响 Agent 和其他编辑
 ```
 
-与 `agent` 共用 Pi 根和版本检查，独立保留本机 `.workflow-skill.rollback.json`（0600，勿分享）。重复应用不刷新记录；字段发生后续修改时停止回退。即使 Skill 或 read 后来不可用也可回退。缺失或异常时先检查插件包内 `skills/workflow-authoring/SKILL.md`；不安装、不修改技能或工具策略。保留 `deferred`、禁用的 Workflow 和项目 `.pi/subagents.json` 暴露覆盖；如仅需调整全局默认值，在无覆盖目录重新预览。
+与 `agent` 共用 Pi 根和版本检查，独立保留本机 `.workflow-skill.rollback.json`（0600，勿分享）。重复应用不刷新记录；字段发生后续修改时停止回退。即使 Skill 或 read 后来不可用也可回退，但 Agent 和 Workflow 回退仍要求原根下的 pi-subagents 0.27.0 和 `src/index.ts`；请在升级或卸载前回退。缺失或异常时先检查插件包内 `skills/workflow-authoring/SKILL.md`；不安装、不修改技能或工具策略。保留 `deferred`、禁用的 Workflow 和项目 `.pi/subagents.json` 暴露覆盖；如仅需调整全局默认值，在无覆盖目录重新预览。
 
 按 Pi 1.10.0 检查用户及项目 `.pi/settings.json` 的 `defaultTools`（用户文件在 Pi 根），两处都要能用 `read`；仅项目加回不够。无法确认直接读取时（如 Codemode only）停止。静态预览看不到运行时过滤、扩展冲突或权限，请在新会话确认 `read` 和 `SubagentWorkflow` 均可用，否则回退。
 
@@ -250,9 +250,13 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 node --test test.mjs piup.test.mjs context.test.mjs fusion.test.mjs goal.test.mjs combined.test.mjs
 # 可选：指向可信、本机已安装且依赖齐全的 @earendil-works/pi-ai 1.10.0 包根目录
 PI_AI_FIXTURE=/path/to/pi-ai node --test combined.test.mjs
+# 同时提供可信的原版 pi-codex-compaction 0.3.1（位于 originals/pi-codex-compaction）
+PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combined.test.mjs
 ```
 
 联合测试不联网。两个仓内扩展共用模拟宿主和合成插件工厂；默认跳过三项 Pi 序列化用例。指定夹具后，用真实 `prepareResponsesPrompt` 检查有序 `input` 和工具表，覆盖 26 轮不激活、12 轮后两种激活顺序、重复使用、完成、空闲压缩和重新激活。早期指令被改写时对照必须失败。
+
+另有一项双夹具风险回归：模拟检查点先折叠旧工具表、随后空闲回收，保留旧声明和移除通知。真实 `hybridTools` 处理后，逐对检查后续 8 个 JSON 请求。**Goal 和 Fusion 重新激活时顶层工具表各变化一次，前缀不稳定**；用例通过表示复现了风险，不是缓存安全。缺任一夹具即跳过。未执行插件的鉴权、检查点回放和后续传输钩子。
 
 **不是服务端缓存证明。** 消息投影、缓存键和压缩后的新历史由测试构造，不代表真实插件、Pi 完整会话、线上检查点、最终网络请求或模型选择。压缩前后不比较；`cacheRead`、额外耗时和实际节省均未验证。按[配对实测方法](context-acceptance.md)另行授权验证前不推广；前缀重写或工具不可达时退回原生曝光。
 

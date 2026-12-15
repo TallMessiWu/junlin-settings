@@ -22,14 +22,26 @@ function machine(t, custom = true) {
   const config = key => join(env.XDG_CONFIG_HOME || join(home, '.config'), names[key], 'config.json');
   function install(key, version = '2.16.0') {
     put(manifest(key), { name: '@juicesharp/' + names[key], version });
+    writeFileSync(join(dirname(manifest(key)), 'index.ts'), 'export default () => {}');
   }
   function run(status, ...args) {
     const r = spawnSync(process.execPath, [cli, ...args], { cwd: home, env, encoding: 'utf8' });
     assert.equal(r.status, status, r.stdout + r.stderr);
     return r.stdout + r.stderr;
   }
-  return { home, env, config, install, run };
+  return { home, env, config, manifest, install, run };
 }
+
+test('入口缺失或链接时不写配置和回退记录', t => {
+  const m = machine(t);
+  m.install('ask');
+  const entry = join(dirname(m.manifest('ask')), 'index.ts');
+  rmSync(entry, { force: true });
+  assert.match(m.run(1, '--apply', 'ask'), /入口/);
+  symlinkSync(m.manifest('ask'), entry);
+  assert.match(m.run(1, '--apply', 'ask'), /链接/);
+  assert.ok(!existsSync(m.env.XDG_CONFIG_HOME));
+});
 
 test('只读预览区分 Pi 安装根和 XDG 目标，缺包不安装', t => {
   const a = machine(t), b = machine(t, false);

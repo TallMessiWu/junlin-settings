@@ -74,9 +74,10 @@ test('unknown provider capabilities keep both native profiles without an activat
 });
 
 const text = value => [{ type: 'text', text: value }];
-async function replay(order, prepare) {
+async function replay(order, prepare, observeCheckpoint) {
   const h = await session();
   const capture = requestReplay();
+  let retained = [];
   let messages = [], declared = [], expected = [...base], request, epoch, id = 0, previousLength = 0;
   const assistant = (content, stopReason) => ({ role: 'assistant', content, stopReason,
     provider: model.provider, api: model.api, model: model.id });
@@ -101,13 +102,14 @@ async function replay(order, prepare) {
     request = { provider: model.provider, model: model.id, cacheKey: 'fixture', system: messages[0].content,
       rules: ['synthetic'], tools: requestTools, input };
     await h.emit('before_provider_request', { payload: request });
+    if (h.branch.some(e => e.type === 'compaction')) observeCheckpoint?.(request, h.active());
     const result = capture(request, epoch);
     assert.equal(result.compared, epoch ? 0 : previousLength);
     previousLength = input.length;
     epoch = undefined;
     assert.deepEqual(requestTools, []);
     const declarations = input.flatMap(item => item.type === 'additional_tools' ? item.tools : item.toolsAdded ?? []);
-    assert.deepEqual(declarations.map(t => t.name), expected);
+    assert.deepEqual(declarations.map(t => t.name), retained.length ? [...retained, ...expected.slice(base.length)] : expected);
     for (const tool of declared) for (const rule of tool.rules) {
       assert.ok(input.some(item => typeof item.content === 'string' && item.content.includes(rule)));
     }
@@ -167,8 +169,14 @@ async function replay(order, prepare) {
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(h.active(), base);
   epoch = 'compaction';
-  messages = [];
-  declared = [];
+  // Simulate a checkpoint folded BEFORE the idle handlers reclaimed tools.
+  // Responses retains these definitions and announces removals as text.
+  retained = [...expected];
+  const folded = declared.map(({ rules, ...tool }) => tool);
+  messages = [{ role: 'system', content: declared.flatMap(t => t.rules).join('\n'), toolsAdded: folded },
+    { role: 'user', content: 'checkpoint summary' },
+    { role: 'system', content: 'Loadout changed', toolsRemoved: folded.slice(base.length) }];
+  declared = declared.slice(0, base.length);
   expected = [...base];
   await turn('read');
   await turn('create_goal', manage);
@@ -179,14 +187,48 @@ async function replay(order, prepare) {
 
 function synthetic(_, { messages }) { return { input: messages, requestTools: [] }; }
 const fixture = process.env.PI_AI_FIXTURE;
+async function responses() {
+  const pkg = JSON.parse(await readFile(resolve(fixture, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, '@earendil-works/pi-ai');
+  assert.equal(pkg.version, '1.10.0');
+  return import(pathToFileURL(resolve(fixture, 'dist/api/openai-responses-shared.js')));
+}
+const compact = process.env.PIUP_ORIGINALS && resolve(process.env.PIUP_ORIGINALS, 'pi-codex-compaction');
+test('retained checkpoint: hybridTools changes the serialized header on reactivation',
+  { skip: !fixture || !compact }, async () => {
+    const pkg = JSON.parse(await readFile(resolve(compact, 'package.json'), 'utf8'));
+    assert.equal(pkg.name, 'pi-codex-compaction');
+    assert.equal(pkg.version, '0.3.1');
+    const { hybridTools } = await import(pathToFileURL(resolve(compact, 'src/inline-tools.ts')));
+    const { prepareResponsesPrompt } = await responses();
+    const wire = [];
+    await replay(['fusion', 'goal'], prepareResponsesPrompt, (request, active) => {
+      const first = request.input.find(i => i.type === 'additional_tools');
+      assert.deepEqual(first.tools.map(t => t.name), [...base, ...fusion, ...manage]);
+      const final = JSON.parse(JSON.stringify(hybridTools(request, active)));
+      wire.push(final);
+    });
+    assert.equal(wire.length, 8);
+    const names = r => r.tools.flatMap(ns => ns.tools.map(t => t.name));
+    assert.deepEqual(names(wire[0]), base);
+    assert.deepEqual(names(wire[3]), [...base, ...manage]);
+    assert.deepEqual(names(wire[5]), [...base, ...fusion, ...manage]);
+    const removal = wire[0].input.find(i => i.content?.includes('no longer available'));
+    for (const name of [...fusion, ...manage]) assert.ok(removal.content.includes(`- ${name}`));
+    assert.deepEqual(wire[7].input.flatMap(i => i.type === 'additional_tools' ? i.tools.map(t => t.name) : []),
+      [...manage, ...fusion]);
+    for (let i = 1; i < wire.length; i++) {
+      const capture = requestReplay();
+      capture(wire[i - 1]);
+      if (i === 3 || i === 5) assert.throws(() => capture(wire[i]), /prefix changed: header/);
+      else capture(wire[i]);
+    }
+  });
 for (const order of [null, ['fusion', 'goal'], ['goal', 'fusion']]) {
   const scenario = order?.join(' → ') ?? 'no activation';
   test(`combined transcript: ${scenario}`, () => replay(order, synthetic));
   test(`Pi Responses: ${scenario}`, { skip: !fixture && 'set PI_AI_FIXTURE to pi-ai 1.10.0' }, async () => {
-    const pkg = JSON.parse(await readFile(resolve(fixture, 'package.json'), 'utf8'));
-    assert.equal(pkg.name, '@earendil-works/pi-ai');
-    assert.equal(pkg.version, '1.10.0');
-    const api = await import(pathToFileURL(resolve(fixture, 'dist/api/openai-responses-shared.js')));
+    const api = await responses();
     await replay(order, api.prepareResponsesPrompt);
   });
 }

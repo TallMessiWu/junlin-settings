@@ -58,24 +58,32 @@ export async function installFusion(pi, factory, { piVersion, version }) {
   }
 
   function owned() {
-    return pi.getAllTools().filter(t => t.exposure === 'direct' && schemas.has(t.name)
-      && t.parameters === schemas.get(t.name)).map(t => t.name);
+    const tools = pi.getAllTools();
+    return [gate, 'bg_result', ...names].filter(name => {
+      const matches = tools.filter(t => t.name === name);
+      return matches.length === 1 && matches[0].exposure === 'direct' && schemas.has(name)
+        && matches[0].parameters === schemas.get(name);
+    });
   }
   function fallback(ctx, reason, append) {
     dynamic = false;
     const allowed = owned();
-    const live = pi.getActiveTools().filter(n => n !== gate || !allowed.includes(gate));
+    const foreign = new Set(pi.getAllTools().filter(t => !schemas.has(t.name) || t.parameters !== schemas.get(t.name))
+      .map(t => t.name));
+    const live = pi.getActiveTools().filter(n => foreign.has(n) ||
+      (n !== gate && (!managed(n) || allowed.includes(n))));
     const delta = append ? names.filter(n => allowed.includes(n) && !live.includes(n)) : [];
     pi.setActiveTools([...live, ...delta]);
     warn(ctx, reason);
   }
+  const canRecover = (live, allowed) => !live.some(managed) &&
+    [gate, 'bg_result'].every(n => live.includes(n) && allowed.includes(n));
   function check(ctx, model = ctx.model) {
     const live = pi.getActiveTools(), allowed = owned();
     if (!live.includes(gate) || !live.includes('bg_result') ||
         ![gate, 'bg_result', ...names].every(n => allowed.includes(n)) ||
         names.some(n => live.includes(n) !== opened)) {
-      warn(ctx, 'permissions or ownership changed');
-      dynamic = false;
+      fallback(ctx, 'permissions or ownership changed', !opened && canRecover(live, allowed));
     } else if (!supports(model)) fallback(ctx, 'provider lacks incremental declarations or instructions', !opened);
     return dynamic;
   }
@@ -103,13 +111,22 @@ export async function installFusion(pi, factory, { piVersion, version }) {
     const restoring = Boolean(saved) || ['reload', 'resume', 'fork', 'tree'].includes(reason)
       || branch.some(e => e.type === 'message' || e.type === 'compaction');
     idle.baseline(ctx, restoring);
+    if (reason === 'tree' && opened && !names.every(n => live.includes(n))) {
+      return fallback(ctx, 'permissions changed before tree switch', false);
+    }
     opened = names.every(n => live.includes(n));
     if (live.some(managed) && !(restoring && opened && live.includes(gate))) {
-      return fallback(ctx, 'preactivated or partial profile', !restoring);
+      return fallback(ctx, 'preactivated or partial profile', false);
     }
+    // A fresh host can reset all lazy tools. A saved open marker is not
+    // authorization: keep the live gate for a new, host-filtered activation.
+    const reset = saved?.data?.opened === true && !live.some(managed);
+    const filtered = pi.getAllTools().some(t => [gate, 'bg_result'].includes(t.name) &&
+      (!allowed.includes(t.name) || !live.includes(t.name)));
     if (!command || ![gate, 'bg_result', ...names].every(n => allowed.includes(n)) ||
-        !live.includes('bg_result') || !live.includes(gate) || (saved && saved.data?.opened !== opened)) {
-      return fallback(ctx, 'missing, filtered or conflicting tools', !restoring);
+        filtered || (saved && !reset && saved.data?.opened !== opened)) {
+      return fallback(ctx, 'missing, filtered or conflicting tools',
+        (!restoring && !filtered) || (reset && canRecover(live, allowed)));
     }
     dynamic = true;
     check(ctx);

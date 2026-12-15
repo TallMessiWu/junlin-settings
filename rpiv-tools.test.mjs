@@ -48,6 +48,7 @@ test('RPIV 2.16.0 注册前后 Schema 和暴露不变，直接调用 Todo 与 As
     const dir = join(process.env.PI_CODING_AGENT_DIR, 'npm/node_modules/@juicesharp', pkg);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest(pkg)));
+    writeFileSync(join(dir, 'index.ts'), readFileSync(join(root, pkg, 'index.ts')));
     register(pi);
     const before = original[name] = tools[name];
     execFileSync(process.execPath, [fileURLToPath(new URL('./sync.mjs', import.meta.url)), '--apply', key], { env, cwd: home });

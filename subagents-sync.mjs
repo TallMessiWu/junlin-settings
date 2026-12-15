@@ -41,7 +41,7 @@ function checkPlugin(root) {
   const manifest = join(dir, 'package.json');
   if (!regularFile(manifest)) throw Error(`未找到 ${pkg}，请先检查插件安装`);
   const { name, version } = object(readFileSync(manifest, 'utf8'), manifest);
-  console.log(pkg, version);
+  console.log(pkg, typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : '未知版本');
   if (name !== pkg || version !== '0.27.0') throw Error('插件兼容性未知，请先复核版本');
   if (!regularFile(join(dir, 'src/index.ts'))) throw Error('插件入口缺失，请检查安装');
   return dir;

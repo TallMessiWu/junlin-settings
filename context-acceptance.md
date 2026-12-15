@@ -9,6 +9,8 @@
 | Todo | `node "$SYNC" --apply todo` | `node "$SYNC" --rollback todo` | 仅指导数组，不加调用；复核失败与依赖 |
 | Ask | `node "$SYNC" --apply ask` | `node "$SYNC" --rollback ask` | 指导数组和描述，不加调用；复核预览与约束 |
 
+**先回退，再升级或卸载插件。** `--rollback` 也检查同一 Pi 根下的包名、版本和普通文件入口：Agent/Workflow 需要 `@tintinweb/pi-subagents` 0.27.0（`src/index.ts`，回退不要求 Skill 或 read）；Todo/Ask 各需对应的 `@juicesharp` 插件 2.16.0（`index.ts`）和原配置根。缺包、缺入口或版本不符时脚本停止；先备份现状，按本机记录人工合并目标字段，不自动降级。
+
 有自定义值先对照本机规则，确实要替换才在单项应用末尾加 `--confirm`（不适用于 Workflow）。数组整体替换。Agent 项目覆盖仍优先，Workflow 暴露覆盖阻止写入；[RPIV](rpiv-sync.md) 看 XDG，不改项目。不要并发编辑。每步重开会话，重新预览。失败后核对该项和本机回退记录，再重试；已成功的其他项不会自动撤销。回退冲突时先人工保存后续编辑、核对并恢复应用后的目标字段，再回退；不复制回退文件到其他机器。
 
 ## 离线基线与证据范围

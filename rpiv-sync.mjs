@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 const home = homedir();
 const expand = s => s === '~' || s.startsWith('~/') ? join(home, s.slice(1)) : s;
-const agent = resolve(expand(process.env.PI_CODING_AGENT_DIR || join(home, '.pi/agent')));
+export const agent = resolve(expand(process.env.PI_CODING_AGENT_DIR || join(home, '.pi/agent')));
 const legacy = join(home, '.config');
 const custom = expand(process.env.XDG_CONFIG_HOME?.trim() || '');
 const xdg = isAbsolute(custom) ? custom : legacy;
@@ -78,6 +78,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
     const found = text(version) && /^\d+\.\d+\.\d+$/.test(version) ? version : '未知版本';
     throw Error(`${found} 包或版本需复核，仅支持 2.16.0`);
   }
+  if (!inspect(join(dirname(pkg), 'index.ts'))) throw Error('插件入口缺失，请检查安装');
   const path = join(xdg, name, 'config.json');
   const stat = inspect(path);
   if (!stat && xdg !== legacy && inspect(join(legacy, name, 'config.json'))) {
