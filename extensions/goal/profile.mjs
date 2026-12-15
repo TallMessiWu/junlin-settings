@@ -1,3 +1,5 @@
+import { canReclaim } from '../compaction.mjs';
+
 const draft = ['goal_questionnaire', 'propose_goal_draft'];
 const tasks = ['set_goal_tasks', 'update_goal_task'];
 const manage = ['update_goal', ...tasks];
@@ -62,7 +64,7 @@ export async function installGoal(pi, factory, source) {
     enabled = tasks.every(n => next.includes(n));
     sync();
   };
-  function sync(event, ctx, reclaim = false) {
+  function sync(event, ctx, boundary) {
     if (!ready) return;
     if (typeof event?.systemPromptOptions?.forceSystemPrompt === 'string') {
       fallback(ctx, '强制系统提示会合并增量声明');
@@ -85,10 +87,11 @@ export async function installGoal(pi, factory, source) {
     if (!native && drafting) wanted.push(...draft);
     if (!native && (state?.focusedGoalId || open?.length)) wanted.push(...manage);
     const allowed = n => !tasks.includes(n) || !available.includes(n) || (enabled ?? state?.tasksEnabled) === true;
-    const idle = reclaim && !native && quiet && !calls.size && !running && ctx.isIdle() && !ctx.hasPendingMessages() &&
+    const idle = boundary && !native && quiet && !calls.size && !running && ctx.isIdle() && !ctx.hasPendingMessages() &&
       state?.runningGoalId === null && state.activeAudit === null && state.goalModalDepth === 0;
+    const reclaim = idle && canReclaim(pi, boundary, latest(ctx));
     const keep = live.filter(n => allowed(n) && !(owned.includes(n) &&
-      ((available.includes(n) && denied.has(n)) || (idle && !wanted.includes(n)))));
+      ((available.includes(n) && denied.has(n)) || (reclaim && !wanted.includes(n)))));
     const delta = wanted.filter(n => available.includes(n) && allowed(n) && !denied.has(n) && !live.includes(n));
     if (delta.length) used();
     if (delta.length || keep.length !== live.length) pi.setActiveTools([...keep, ...delta]);
@@ -125,18 +128,10 @@ export async function installGoal(pi, factory, source) {
     quiet = running && stopped && !e.aborted && !touched;
     running = false;
     // Codex automatic compaction commits AFTER turn_end, without session_compact.
-    const branch = ctx.sessionManager.getBranch();
-    const i = branch.findLastIndex(entry => entry.type === 'compaction');
-    const entry = branch[i];
+    const entry = latest(ctx);
     if (!entry?.id || checkpoint === entry.id) return;
     checkpoint = entry.id;
-    const kind = 'pi-codex-compaction:automatic:v1';
-    const saved = branch[i + 1];
-    if (entry.details?.kind === kind && entry.details.mode === undefined && entry.firstKeptEntryId &&
-        entry.details.assistantEntryId === entry.firstKeptEntryId && saved?.type === 'custom' &&
-        saved.parentId === entry.id && saved.customType === `${kind}:saved` && saved.data?.version === 1) {
-      sync(null, ctx, true);
-    }
+    sync(null, ctx, e);
   });
   // Manual compact may still own Pi's idle lock. Allow one tick to release it.
   pi.on('session_compact', (event, ctx) => {
@@ -144,13 +139,13 @@ export async function installGoal(pi, factory, source) {
     if (!id || id === checkpoint || id !== event.compactionEntry?.id) return;
     checkpoint = id;
     if (!quiet || event.willRetry) return;
-    if (ctx.isIdle()) return sync(null, ctx, true);
+    if (ctx.isIdle()) return sync(null, ctx, event);
     const current = generation;
     pending = id;
     setImmediate(() => {
       if (current !== generation || pending !== id) return;
       pending = undefined;
-      if (latest(ctx)?.id === id) sync(null, ctx, true);
+      if (latest(ctx)?.id === id) sync(null, ctx, event);
     });
   });
   pi.on('before_provider_request', (_, ctx) => {

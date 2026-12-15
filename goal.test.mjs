@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { checkpoint, commandList, nativeEvent } from './scripts/compaction-fixture.mjs';
 import assert from 'node:assert/strict';
 import { requestReplay } from './scripts/request-replay.mjs';
 import { installGoal } from './extensions/goal/profile.mjs';
@@ -17,6 +18,7 @@ async function host({ branch = [], active = ['read'], state = {}, provider = mod
     ui: { notify: text => warnings.push(text) }, isIdle: () => true, hasPendingMessages: () => false };
   const pi = {
     on: (name, fn) => (hooks[name] ??= []).push(fn),
+    getCommands: () => commandList(commands),
     registerCommand: (name, cmd) => { commands[name] = cmd; },
     registerTool(tool) {
       tools[tool.name] = tool;
@@ -139,17 +141,13 @@ async function quietRun(h, commit = () => {}) {
   await h.emit('agent_settled', { aborted: false });
 }
 
-function checkpoint(id) {
-  return { type: 'compaction', id, firstKeptEntryId: 'kept' };
-}
-
 test('Pi checkpoint reclaims only idle groups once, never on cancel, failure or uncommitted event; reuse works', async () => {
   const h = await host();
   await h.commands.goal.handler('idea');
   await h.emit('before_agent_start');
   await h.call('propose_goal_draft');
   await quietRun(h);
-  const event = { compactionEntry: checkpoint('one'), reason: 'manual' };
+  const event = nativeEvent(checkpoint('one'));
   await h.emit('session_compact_failed', { aborted: true });
   await h.emit('session_compact_failed', { aborted: false });
   await h.emit('session_compact', event);
@@ -165,13 +163,13 @@ test('Pi checkpoint reclaims only idle groups once, never on cancel, failure or 
   assert.deepEqual(h.active, [...base, ...manage, ...draft]);
   const second = checkpoint('two');
   h.branch.push(second);
-  await h.emit('session_compact', { compactionEntry: second });
+  await h.emit('session_compact', nativeEvent(second));
   assert.deepEqual(h.active, [...base, ...draft]);
   await h.call('create_goal');
   assert.deepEqual(h.active, [...base, ...draft, ...manage]);
 });
 
-test('server commit requires the matching saved child before a fresh request; no late reset', async () => {
+test('automatic server commits retain Goal even with the matching saved child', async () => {
   const h = await host();
   await h.call('create_goal');
   await h.call('update_goal');
@@ -187,7 +185,10 @@ test('server commit requires the matching saved child before a fresh request; no
   await h.emit('agent_settled');
   assert.deepEqual(h.active, [...base, ...manage]);
   await quietRun(h, () => h.branch.push(...pair('good')));
-  assert.deepEqual(h.active, base);
+  assert.deepEqual(h.active, [...base, ...manage]);
+  await h.commands.tasks.handler(false);
+  assert.deepEqual(h.active, [...base, 'update_goal']);
+  await h.commands.tasks.handler(true);
   await h.call('create_goal');
   assert.deepEqual(h.active, [...base, ...manage]);
 });
@@ -199,7 +200,7 @@ test('uncertain draft or pending work cannot be reclaimed; host refusal is not r
   h.branch.push({ type: 'custom', customType: 'pi-goal-draft', data: { version: 2 } });
   const entry = checkpoint('unknown');
   h.branch.push(entry);
-  await h.emit('session_compact', { compactionEntry: entry });
+  await h.emit('session_compact', nativeEvent(entry));
   assert.ok(draft.every(n => h.active.includes(n)));
   const blocked = await host({ refused: tasks[0] });
   await blocked.call('create_goal');
@@ -219,7 +220,7 @@ test('manual lock release permits idle reset, but not across a new request or ac
     h.ctx.isIdle = () => false;
     const entry = checkpoint(id);
     h.branch.push(entry);
-    await h.emit('session_compact', { compactionEntry: entry, reason: 'manual' });
+    await h.emit('session_compact', nativeEvent(entry));
     if (id === 'late') await h.emit('before_provider_request');
     h.ctx.isIdle = () => true;
     await new Promise(resolve => setImmediate(resolve));

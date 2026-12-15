@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { checkpoint, commandList, nativeEvent } from './scripts/compaction-fixture.mjs';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -53,6 +54,7 @@ async function host({ model = supported, restored, reason = 'startup', branch = 
     appendEntry(customType, data) { branch.push({ type: 'custom', customType, data }); },
     on(type, fn) { (handlers[type] ??= []).push(fn); },
     registerTool(tool) { if (tool.name !== exclude) tools[tool.name] = tool; },
+    getCommands: () => commandList(commands),
     registerCommand(name, command) { commands[name] = command; },
     getAllTools: () => Object.values(tools).map(t => ({ exposure: 'direct', ...t, sourceInfo: { path: 'wrapper' } })),
     getActiveTools: () => [...active],
@@ -261,7 +263,7 @@ async function quietRun(h) {
   await h.emit('before_provider_request');
   await h.emit('agent_settled', { aborted: false });
 }
-test('server drafts, partial saves and already-used windows do not count; fresh saved pair resets once', async () => {
+test('server drafts, partial saves and already-used windows do not count; even a fresh saved pair retains Fusion', async () => {
   const kind = 'pi-codex-compaction:automatic:v1';
   const h = await host();
   await h.call(gate);
@@ -277,7 +279,7 @@ test('server drafts, partial saves and already-used windows do not count; fresh 
     if (id === 'retry') { await h.emit('turn_start'); await h.emit('before_provider_request'); }
     await h.emit('agent_settled', { aborted: id === 'aborted' });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(h.pi.getActiveTools().includes(names[0]), id !== 'saved', id);
+    assert.ok(names.every(n => h.pi.getActiveTools().includes(n)), id);
   }
   await h.call(gate);
   await quietRun(h);
@@ -286,9 +288,9 @@ test('server drafts, partial saves and already-used windows do not count; fresh 
 });
 
 async function compact(h, id) {
-  const compactionEntry = { type: 'compaction', id };
+  const compactionEntry = checkpoint(id);
   h.branch.push(compactionEntry);
-  await h.emit('session_compact', { compactionEntry, reason: 'manual', willRetry: false });
+  await h.emit('session_compact', nativeEvent(compactionEntry));
   await new Promise(resolve => setImmediate(resolve));
 }
 
@@ -298,9 +300,9 @@ test('no late deletion after a fresh request, pending messages, overflow, restor
     const h = await host({ branch });
     await h.call(gate);
     await quietRun(h);
-    const compactionEntry = { type: 'compaction', id: 'checkpoint' };
+    const compactionEntry = checkpoint('checkpoint');
     branch.push(compactionEntry);
-    await h.emit('session_compact', { compactionEntry, reason: scenario === 'overflow' ? 'overflow' : 'manual', willRetry: false });
+    await h.emit('session_compact', { ...nativeEvent(compactionEntry), reason: scenario === 'overflow' ? 'overflow' : 'manual' });
     if (scenario === 'pending') h.ctx.hasPendingMessages = () => true;
     if (scenario === 'request') await h.emit('before_provider_request');
     if (scenario === 'shutdown') await h.emit('session_shutdown');

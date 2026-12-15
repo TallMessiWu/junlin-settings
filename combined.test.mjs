@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { checkpoint, commandList, nativeEvent } from './scripts/compaction-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,13 +16,14 @@ const model = { id: 'fixture', input: ['text'], provider: 'openai', api: 'openai
   compat: { supportsAdditionalTools: true, supportsMidConvoSystemMessages: true } };
 
 async function session(provider = model) {
-  const hooks = {}, tools = {}, branch = [], warnings = [];
+  const hooks = {}, tools = {}, commands = {}, branch = [], warnings = [];
   let active = [];
   const ctx = { model: provider, sessionManager: { getBranch: () => branch }, ui: { notify: text => warnings.push(text) },
     isIdle: () => true, hasPendingMessages: () => false };
   const pi = {
     on(type, fn) { (hooks[type] ??= []).push(fn); },
-    registerCommand() {},
+    registerCommand(name, command) { commands[name] = command; },
+    getCommands: () => commandList(commands),
     registerTool(tool) {
       tools[tool.name] = { ...tool, exposure: 'direct', sourceInfo: { path: 'fixture' } };
       if (tool.defaultActive !== false) active.push(tool.name);
@@ -57,7 +59,7 @@ async function session(provider = model) {
       shell.setActiveTools([...shell.getActiveTools().filter(n => !names.includes(n)), ...names]));
   }, 'fixture');
   await emit('session_start', { reason: 'new' });
-  return { emit, ctx, branch, warnings, active: pi.getActiveTools, tools };
+  return { pi, emit, ctx, branch, warnings, active: pi.getActiveTools, tools };
 }
 
 test('forced prompt folds incremental history: both modules fall back before first use', async () => {
@@ -73,9 +75,53 @@ test('unknown provider capabilities keep both native profiles without an activat
   assert.equal(h.warnings.length, 2);
 });
 
-const text = value => [{ type: 'text', text: value }];
-async function replay(order, prepare, observeCheckpoint) {
+test('idle checks still run; adapter, extension and uncertain boundaries preserve both groups, not permissions', async () => {
   const h = await session();
+  for (const name of ['activate_fusion', 'create_goal', 'update_goal']) {
+    await h.tools[name].execute(name, {}, undefined, undefined, h.ctx);
+  }
+  const opened = [...base, ...fusion, ...manage];
+  const commands = h.pi.getCommands;
+  const kind = 'pi-codex-compaction:automatic:v1';
+  for (const [id, changes, getCommands = commands] of [
+    ['extension', { fromExtension: true }],
+    ['unknown origin', { fromExtension: undefined }],
+    ['hook', { entry: { fromHook: true } }],
+    ['automatic', { entry: { details: { kind } } }],
+    ['standalone', { entry: { details: { kind, mode: 'standalone' } } }],
+    ['unknown details', { entry: { details: {} } }],
+    ['missing API', {}, null],
+    ['throwing API', {}, () => { throw Error('unavailable'); }],
+    ['invalid registry', {}, () => [{}]],
+    ['adapter', {}, commands],
+  ]) {
+    h.pi.getCommands = getCommands;
+    if (id === 'adapter') h.pi.registerCommand('server-compaction', { handler() {} });
+    await h.emit('agent_start');
+    await h.emit('before_provider_request');
+    await h.emit('turn_end', { message: { stopReason: 'stop' } });
+    await h.emit('agent_settled', { aborted: false });
+    let idleChecks = 0;
+    h.ctx.hasPendingMessages = () => { idleChecks++; return false; };
+    const { entry, ...event } = changes;
+    const saved = { ...checkpoint(id), ...entry };
+    h.branch.push(saved);
+    await h.emit('session_compact', { ...nativeEvent(saved), ...event });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(idleChecks, 2, id);
+    assert.deepEqual(h.active(), opened, id);
+  }
+  const revoked = [fusion[0], manage[0]];
+  h.pi.setActiveTools(opened.filter(n => !revoked.includes(n)));
+  await h.emit('before_agent_start');
+  await h.tools.create_goal.execute('again', {}, undefined, undefined, h.ctx);
+  assert.deepEqual(h.active(), opened.filter(n => !revoked.includes(n) && n !== 'activate_fusion'));
+});
+
+const text = value => [{ type: 'text', text: value }];
+async function replay(order, prepare, observeCheckpoint, adapter = false) {
+  const h = await session();
+  if (adapter) h.pi.registerCommand('server-compaction', { handler() {} });
   const capture = requestReplay();
   let retained = [];
   let messages = [], declared = [], expected = [...base], request, epoch, id = 0, previousLength = 0;
@@ -162,20 +208,26 @@ async function replay(order, prepare, observeCheckpoint) {
   corrupted.input.find(i => typeof i.content === 'string').content = 'changed instruction';
   assert.throws(() => capture(corrupted), /prefix changed: input/);
 
-  const checkpoint = { type: 'compaction', id: 'checkpoint' };
-  h.branch.push(checkpoint);
-  await h.emit('session_compact', { compactionEntry: checkpoint, reason: 'manual', willRetry: false });
+  const entry = checkpoint('checkpoint');
+  h.branch.push(entry);
+  await h.emit('session_compact', nativeEvent(entry));
   // Fusion checks idleness on the tick after the manual compaction lock releases.
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(h.active(), base);
+  assert.deepEqual(h.active(), adapter ? expected : base);
   epoch = 'compaction';
-  // Simulate a checkpoint folded BEFORE the idle handlers reclaimed tools.
-  // Responses retains these definitions and announces removals as text.
-  retained = [...expected];
+  // Fold the full loadout before either idle handler runs.
   const folded = declared.map(({ rules, ...tool }) => tool);
   messages = [{ role: 'system', content: declared.flatMap(t => t.rules).join('\n'), toolsAdded: folded },
-    { role: 'user', content: 'checkpoint summary' },
-    { role: 'system', content: 'Loadout changed', toolsRemoved: folded.slice(base.length) }];
+    { role: 'user', content: 'checkpoint summary' }];
+  if (adapter) {
+    for (let i = 0; i < 2; i++) {
+      for (const name of ['read', 'create_goal', 'update_goal_task', 'update_goal',
+        'activate_fusion', 'fusion_reason', 'bg_result']) await turn(name);
+    }
+    return;
+  }
+  retained = [...expected];
+  messages.push({ role: 'system', content: 'Loadout changed', toolsRemoved: folded.slice(base.length) });
   declared = declared.slice(0, base.length);
   expected = [...base];
   await turn('read');
@@ -194,12 +246,34 @@ async function responses() {
   return import(pathToFileURL(resolve(fixture, 'dist/api/openai-responses-shared.js')));
 }
 const compact = process.env.PIUP_ORIGINALS && resolve(process.env.PIUP_ORIGINALS, 'pi-codex-compaction');
-test('retained checkpoint: hybridTools changes the serialized header on reactivation',
+async function hybrid() {
+  const pkg = JSON.parse(await readFile(resolve(compact, 'package.json'), 'utf8'));
+  assert.equal(pkg.name, 'pi-codex-compaction');
+  assert.equal(pkg.version, '0.3.1');
+  return import(pathToFileURL(resolve(compact, 'src/inline-tools.ts')));
+}
+
+test('installed adapter: retained checkpoint keeps final hybridTools header and ordered input stable',
   { skip: !fixture || !compact }, async () => {
-    const pkg = JSON.parse(await readFile(resolve(compact, 'package.json'), 'utf8'));
-    assert.equal(pkg.name, 'pi-codex-compaction');
-    assert.equal(pkg.version, '0.3.1');
-    const { hybridTools } = await import(pathToFileURL(resolve(compact, 'src/inline-tools.ts')));
+    const { hybridTools } = await hybrid();
+    const { prepareResponsesPrompt } = await responses();
+    const capture = requestReplay();
+    let count = 0, previous = 0;
+    await replay(['fusion', 'goal'], prepareResponsesPrompt, (request, active) => {
+      const final = JSON.parse(JSON.stringify(hybridTools(request, active)));
+      assert.deepEqual(final.tools.flatMap(ns => ns.tools.map(t => t.name)), [...base, ...fusion, ...manage]);
+      assert.equal(capture(final).compared, previous);
+      assert.ok(final.input.length > previous);
+      previous = final.input.length;
+      count++;
+    }, true);
+    assert.equal(count, 28);
+  });
+
+// Negative control only: simulate the old policy by hiding the adapter from both modules.
+test('negative control: hybridTools changes the serialized header on reactivation',
+  { skip: !fixture || !compact }, async () => {
+    const { hybridTools } = await hybrid();
     const { prepareResponsesPrompt } = await responses();
     const wire = [];
     await replay(['fusion', 'goal'], prepareResponsesPrompt, (request, active) => {

@@ -1,3 +1,5 @@
+import { canReclaim } from '../compaction.mjs';
+
 // Observe original receipts before any other extension can transform tool results.
 export function idleWindow(pi, watched, reclaim) {
   const tasks = new Map(), calls = new Set();
@@ -68,32 +70,27 @@ export function idleWindow(pi, watched, reclaim) {
   pi.on('agent_settled', (event, ctx) => {
     quiet = cleanRun && requested && event.aborted === false;
     cleanRun = false;
-    const branch = ctx.sessionManager.getBranch();
-    const i = branch.findLastIndex(e => e.type === 'compaction');
-    const entry = branch[i], saved = branch[i + 1];
-    if (!entry?.id || entry.id === latest) return;
-    latest = entry.id;
-    const kind = 'pi-codex-compaction:automatic:v1';
-    if (entry.details?.kind === kind && !('mode' in entry.details) && entry.firstKeptEntryId &&
-        entry.details.assistantEntryId === entry.firstKeptEntryId && saved?.type === 'custom' &&
-        saved.parentId === entry.id && saved.customType === `${kind}:saved` && saved.data?.version === 1) {
-      consider(ctx, entry.id);
-    }
+    const id = checkpoint(ctx)?.id;
+    if (!id || id === latest) return;
+    latest = id;
+    consider(ctx, id); // No native event for server-side commits.
   });
   pi.on('session_compact', (event, ctx) => {
     const id = checkpoint(ctx)?.id;
     if (!id || id === latest || id !== event.compactionEntry?.id) return;
     latest = id;
-    if (event.willRetry === false && ['manual', 'threshold'].includes(event.reason)) consider(ctx, id);
+    if (event.willRetry === false && ['manual', 'threshold'].includes(event.reason)) consider(ctx, id, event);
   });
-  function consider(ctx, id) {
+  function consider(ctx, id, event) {
     const ticket = ++generation;
     if (!quiet) return;
     // Manual compact still owns the controller inside its notification.
     setImmediate(() => {
       if (ticket !== generation || unknown || pending || calls.size || tasks.size) return;
       try {
-        if (!ctx.isIdle() || ctx.hasPendingMessages() || checkpoint(ctx)?.id !== id) return;
+        const entry = checkpoint(ctx);
+        if (!ctx.isIdle() || ctx.hasPendingMessages() || entry?.id !== id) return;
+        if (!canReclaim(pi, event, entry)) return;
         touch();
         reclaim(ctx);
       } catch {
