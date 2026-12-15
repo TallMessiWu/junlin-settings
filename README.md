@@ -2,9 +2,81 @@
 
 我想在不同电脑上用差不多的 Pi，但不想把工作机的插件、账号和模型都改成个人电脑那一套。所以这里只放可以单独选的配置和补丁，不同步整个 `~/.pi`。
 
-把这个目录复制到新机器，打开 Pi，发给 Agent：
+## 快速开始
 
-> 读一下 junlin-settings/PROMPT.md，按里面的步骤先检查这台机器，给我一个迁移方案，确认后再改。
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 新机器第一次配置 | [克隆仓库并选择模块](#新机器) |
+| 已有机器同步最新设置 | [先拉取再检查差异](#已有机器) |
+| 本机装了新插件，想记回仓库 | 在仓库里的 Pi 输入 `/skill:junlin-update-settings` |
+| 更新 Pi 和插件 | 在任意目录的终端运行 `piup` |
+| 查看补丁状态，不升级 | 在仓库根目录运行 `node audit.mjs` |
+| 升级后提示人工复核 | 在仓库里的 Pi 输入 `/skill:junlin-check-patches` |
+
+**三个方向别混淆：** `git pull` 只更新仓库文件，`node sync.mjs --apply 模块名` 才改这台机器的 Pi 设置，`piup` 更新的是 Pi 和插件。默认模型为 **`openai-codex/gpt-6.3-astra`**，不是同名的 `openai` 路由。项目已有的特殊配置优先保留。
+
+### 新机器
+
+先准备 Git、Node.js 24+、npm、tar 和 [Pi](https://pi.dev/)。Mac 和 WSL 各自在自己的终端操作。以下用 `~/Codes` 举例，Linux 上如果目录叫 `~/codes`，请用实际大小写。
+
+```sh
+mkdir -p ~/Codes
+cd ~/Codes
+git clone https://github.com/TallMessiWu/junlin-settings.git
+cd junlin-settings
+pi
+```
+
+也可以直接把下面这段发给工作机上的 Agent，不必提前克隆：
+
+```text
+这是新机器。请先找到或克隆 https://github.com/TallMessiWu/junlin-settings，
+阅读 README.md 和 PROMPT.md，检查 Pi、Node、插件、Skills 和已有配置。
+先给我一份按需安装方案，等我确认再改。不要复制认证、强制降级或整份覆盖配置。
+默认模型希望用 openai-codex/gpt-6.3-astra，未登录时提醒我自己完成授权。
+优先配置 Codemode（非 only）、Long Context、CC Style 和适用的补丁。
+安装用户级 piup，两个 junlin Skill 只保留在仓库。不要实际运行升级命令。
+最后复核配置、补丁和加载情况，告诉我哪些需要 /reload 或新开会话。
+```
+
+### 已有机器
+
+如果当前分支不是 `main`、有未提交修改或其他 Agent 正在操作，先停下来确认，别强行切分支或重置。确认在干净的 `main` 后再快进：
+
+```sh
+cd ~/Codes/junlin-settings
+git status -sb
+# 确认后继续
+git pull --ff-only origin main
+node check.mjs        # 对照插件和 Skills
+node sync.mjs         # 只列出有差异的配置键
+node audit.mjs        # 只检查补丁，退出码 2 表示需复核
+pi
+```
+
+把下面这段发给本仓中的 Pi：
+
+```text
+这是已有环境，请按 README.md 和 PROMPT.md 将仓库偏好同步到这台机器。
+先确认当前分支、工作区和远端版本。列出差异，区分缺失项、主动禁用的功能和工作机特例。
+我确认后只合并选中的键。保留项目覆盖、其他登录、私人插件和无关设置。
+新版 Pi 或插件如果已原生支持相关功能，请告诉我并跳过对应补丁。
+不要运行 piup、降级、卸载或推送。完成后报告已验证和仍需我检查的项目。
+```
+
+### 不用 Agent，手动切换默认模型
+
+以下命令在仓库根目录运行。若认证未就绪，在 Pi 中用 `/login openai-codex` 完成登录。确认列表中 **Provider 和模型名同时匹配** 后才写入：
+
+```sh
+pi auth check --provider openai-codex --no-refresh
+pi --list-models gpt-6.3-astra
+node sync.mjs model
+node sync.mjs --apply model
+node sync.mjs model
+```
+
+看到 `model 已一致` 表示用户配置已写好。新开 Pi 会话验证；恢复旧会话可能继续用原模型，可用 `/model` 切换。不要为此退出另一个账号。单用 Codex 查询额度不需要额外启用 OpenAI 的 companion 选项。
 
 ## 平时就用这两个手动 Skill
 
@@ -18,8 +90,20 @@
 
 第二个方向是**本机 → 仓库**。从仓库配置一台新机器仍然用 PROMPT.md。两个 Skill 都设了 `disable-model-invocation: true`，不进入默认的模型 Skill 清单；手动调用后才把指令放入对话。
 
+可以直接复制到 Pi 输入框（不是 shell），例如：
+
+```text
+/skill:junlin-check-patches 先检查上游是否已实现这些功能，列出能退休的补丁，暂时不要改动。
+```
+
+```text
+/skill:junlin-update-settings 对比本机最近的变化，确认哪些值得写回仓库，先不要提交推送。
+```
+
+### 安装全局 piup
+
 ```sh
-# 可选：在本仓根目录安装用户级命令，不覆盖已有命令
+# 首次执行，在仓库根目录创建软链接，不覆盖已有命令
 mkdir -p ~/.local/bin
 ln -s "$PWD/piup.mjs" ~/.local/bin/piup
 command -v piup
@@ -61,6 +145,8 @@ piup
 需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。脚本不会安装插件。缺少 CC 时 `footer` 检查会报错，其他模块仍会列出。
 
 ```sh
+node sync.mjs model                 # 预览默认 Provider 和模型
+node sync.mjs --apply model         # 确认 Codex 已登录且模型可用后再执行
 node sync.mjs style                 # 预览哪些键会变
 node sync.mjs --apply style         # 只合并 CC Style 配置
 node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下文
@@ -72,6 +158,7 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | --- | --- | --- |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
+| `model` | 全局默认 `openai-codex/gpt-6.3-astra`，不改思考强度、项目覆盖或登录 | 先用 `pi auth check --provider openai-codex --no-refresh` 和 `pi --list-models gpt-6.3-astra` 核实 |
 | `style` | `config/pi-cc-extensions.json`，含 Diff、折叠、双行 Footer、Nerd Font | 已安装 CC Style |
 | `footer` | 下列源码补丁 | 标准 npm 布局，`pi-cc-extensions@1.0.27` |
 | `long` | `autoEnable: true`，不修改现有子代理策略 | `pi-openai-long-context`，确认渠道支持长上下文 |

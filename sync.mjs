@@ -41,6 +41,7 @@ function footer() {
 }
 
 const modules = {
+  model: ['settings.json', { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra' }],
   theme: ['settings.json', { theme: 'cc-light/cc-dark' }],
   codemode: ['settings.json', {}],
   style: ['pi-cc-extensions.json'],
@@ -89,7 +90,7 @@ const args = process.argv.slice(2);
 const write = args[0] === '--apply';
 const selected = write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
-  console.error('node sync.mjs [--apply] [theme|codemode|style|long|usage|footer]');
+  console.error(`node sync.mjs [--apply] [${Object.keys(modules).join('|')}]`);
   process.exit(2);
 }
 console.log(write ? '写入单个模块：' : '只读预览：', agent);
