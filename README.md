@@ -85,9 +85,17 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | --- | --- | --- |
 | `name` | [@pi-archimedes/session-name](https://github.com/archimedes-codes/pi-archimedes) 2.16.0 | 首条输入后台命名、识别展开的 Skill 和用户参数、退出时还原标题 |
 | `todo` | [@juicesharp/rpiv-todo](https://github.com/juicesharp/rpiv-mono) 2.16.0 | 全屏向上滚动时隐藏任务浮层 |
-| `compact` | [pi-codex-compaction](https://github.com/jvm/pi-mono) 0.3.1 | `/server-compaction now` 立即压缩、`next` 仅下一次合适请求触发。手动入口仅限官方 OpenAI Responses，保留新版 Codex 自动压缩 |
+| `compact` | [pi-codex-compaction](https://github.com/jvm/pi-mono) 0.3.1 | `/server-compaction now` 立即压缩、`next` 仅下一次合适请求触发。官方 OpenAI Responses 与 Codex OAuth 均接入手动入口，Codex now 仍需在目标账号验证 |
 
 `node plugins.mjs` 默认只检查。比如只想要 Todo 的效果，安装 npm 原版后运行 `node plugins.mjs --apply todo`。补丁、基准和目标 SHA-256 在 `patches/plugins/`；许可在 `notices/`。若还配置了旧 fork，请先确认原分支已推送、无本地改动，检查项目中的禁用规则，验证 npm 版本和补丁可用后再卸载旧来源，恢复加载顺序和过滤。不要同时加载两份实现。
+
+### 手动压缩
+
+- `/server-compaction next`：不立即发请求。下一次符合条件的普通推理临时使用 1,000 token 阈值，之后恢复原设置。这不是强制服务端立即生成检查点。
+- `/server-compaction now`：先等会话空闲，需要一个正常结束的助手回复。OpenAI 保持独立 `/responses/compact`；Codex 使用 Pi 的 Codex OAuth 和 SSE，提交一个 `compaction_trigger`，不跨账号或切换 Provider，不做付费重试。仅接受单个有效、已完成的检查点，保留有上限的最近用户文本。服务端拒绝、取消或结果不完整时不替换历史。
+- Codex 的手动路径参考 [Codex Remote V2](https://github.com/openai/codex/blob/main/codex-rs/core/src/compact_remote_v2_attempt.rs)，不是公开 API 保证。离线测试复用了 Pi 的请求序列化及 SSE 解析，**没有证明特定订阅已开放这个能力**。切换 Provider 时建议新建会话，旧加密检查点不能跨路由复用。先保留两个登录。
+- 安装或从旧版升级：先 `node plugins.mjs compact`，确认后 `node plugins.mjs --apply compact`，在目标 Pi 会话执行 `/reload`。原版按顺序应用 `compact.patch` 和 `compact-codex.patch`，已验证的旧补丁只应用第二段；其他修改会拒绝覆盖。
+- 验证：`sh scripts/test-codex.sh` 使用本机 Pi 的公开模块、临时插件副本和模拟 HTTP；要求本地 npm 缓存有 0.3.1，或指定 `PIUP_ORIGINALS`。非托管安装可用 `PI_TEST_HOST` 指向含 Pi 的 node_modules 的父目录。检查新装/升级一致性、两条路由、一次性阈值、失败保护、用量和工具续接，不调用真实模型。
 
 ### 手动维护基准
 

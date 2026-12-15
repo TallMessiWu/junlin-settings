@@ -34,10 +34,14 @@ function patchPlugin(key) {
   }
   const { name, version } = JSON.parse(readFileSync(pkg, 'utf8'));
   if (name !== spec.package || version !== spec.version) throw Error(`${name}@${version} 需审查新版差异`);
-  const files = Object.entries(spec.files);
-  const current = files.map(([path]) => hash(join(dir, path)));
-  if (files.every(([, pair], i) => current[i] === pair[1])) return '已应用';
-  if (!files.every(([, pair], i) => current[i] === pair[0])) throw Error('有未知或不完整改动，不覆盖');
+  const current = Object.entries(spec.files).map(([path, pair]) => [path, hash(join(dir, path)), pair]);
+  if (current.every(([, hash, pair]) => hash === pair[1])) return '已应用';
+  const original = current.every(([, hash, pair]) => hash === pair[0]);
+  const prior = spec.upgrade && current.every(([path, hash]) => hash === spec.upgrade.from[path]);
+  if (!original && !prior) throw Error('有未知或不完整改动，不覆盖');
+  const files = current.map(([path, hash, pair]) => [path, [hash, pair[1]]]);
+  const series = original ? [key] : [];
+  if (spec.upgrade) series.push(spec.upgrade.patch);
 
   const cwd = mkdtempSync(join(tmpdir(), 'pi-patch-'));
   try {
@@ -45,15 +49,18 @@ function patchPlugin(key) {
       mkdirSync(dirname(join(cwd, path)), { recursive: true });
       if (before) writeFileSync(join(cwd, path), readFileSync(join(dir, path)));
     }
-    execFileSync('git', ['apply', '--no-index', join(patches, `${key}.patch`)], { cwd });
+    for (const name of series) {
+      execFileSync('git', ['apply', '--no-index', join(patches, `${name}.patch`)], { cwd });
+    }
     for (const [path, [, after]] of files) {
       if (hash(join(cwd, path)) !== after) throw Error(`校验失败：${path}`);
     }
-    if (!apply) return '可应用';
+    if (!apply) return prior ? '可从旧补丁升级' : '可应用';
     // 先落辅助文件，最后切换入口。失败时还原已改的文件。
     const written = [];
     try {
       for (const [path, [before, after]] of files.reverse()) {
+        if (before === after) continue;
         const file = join(dir, path);
         const tmp = `${file}.${randomUUID()}`;
         const original = before ? readFileSync(file) : null;
