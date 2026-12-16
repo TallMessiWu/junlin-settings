@@ -115,15 +115,74 @@ test('replay and check the patched footer', { skip: !process.env.CC_ORIGINAL }, 
   assert.deepEqual(rate(), ['live', 100, 500]);
   events.agent_end();
   assert.deepEqual(rate(), ['average', 10, 500]);
-  const [hint, plugin] = Function('stripAnsi', part('function apiTierHint', 'let currentTui') +
-    ';return [apiTierHint, colorPluginChip]')(s => s);
-  for (const n of [100000, 200000, 272000]) {
-    const tiers = [{ inputTokensAbove: n }];
-    assert.equal(hint(tiers, 0, n * 0.9 - 1), undefined);
-    assert.equal(hint(tiers, 0, n * 0.9).color, 'warning');
-    assert.equal(hint(tiers, n, n + 1).color, 'warning');
-    assert.equal(hint(tiers, n + 1, n + 1).color, 'error');
-    assert.equal(hint(undefined, n + 1, n + 1), undefined);
+  const [color, limits, serverConfig, figures, plugin] = Function('stripAnsi', 'formatTokenCount',
+    part('const PI_DEFAULT_COMPACTION_RESERVE_TOKENS', 'function isUsingSubscription').replaceAll('export ', '') +
+    part('function contextBarColor', 'let currentTui') +
+    ';return [contextBarColor, contextLimits, serverConfig, contextChipFigures, colorPluginChip]')(s => s, String);
+  assert.doesNotMatch(src, /apiTierHint|API [→>]/);
+  const tiers = [{inputTokensAbove:272000}];
+  const bar = (n, c=513369, last=null) => color(tiers, last, n, c, 872000);
+  for (const [n, expected] of [[200000,'accent'],[244799,'accent'],[244800,'warning'],[272000,'warning'],
+    [272001,'orange'],[400000,'orange'],[436363,'orange'],[436364,'error'],[500000,'error']]) {
+    assert.equal(bar(n), expected, String(n));
+  }
+  assert.equal(bar(10000,513369,272000),'accent');
+  assert.equal(bar(10000,513369,272001),'orange');
+  assert.equal(bar(436364,513369,272001),'error');
+  for (const [limit,red] of [[855616,727274],[300000,255000],[183616,156074]]) {
+    assert.notEqual(bar(red-1,limit),'error');
+    assert.equal(bar(red,limit),'error');
+  }
+  const invalid = [null,{},...[-1,0,Infinity,NaN,'1000'].map(inputTokensAbove=>({inputTokensAbove}))];
+  assert.equal(color([...invalid,...tiers,{inputTokensAbove:10000}],0,10001,200000,220000),'orange');
+  for (const empty of [undefined, [], invalid]) {
+    for (const [n,expected] of [[7499,'accent'],[7500,'warning'],[8499,'warning'],[8500,'error']])
+      assert.equal(color(empty,999999,n,10000,11000),expected);
+    assert.equal(color(empty,null,8999,undefined,10000),'accent');
+    assert.equal(color(empty,null,9000,undefined,10000),'error');
+    assert.equal(color(empty,null,null,undefined,0),'accent');
+  }
+
+  const route = {id:'gpt-5',provider:'openai',api:'openai-responses',baseUrl:'https://api.openai.com/v1'};
+  const on = {enabled:true}, off = {enabled:false};
+  const get = (cfg,settings={},model=route,window=872000) => limits(window,settings,model,undefined,()=>cfg);
+  assert.deepEqual(get(on),{local:855616,limit:513369});
+  assert.equal(get(off).limit,855616);
+  assert.equal(get(undefined).limit,855616);
+  assert.equal(get(on,off).limit,513369);
+  assert.deepEqual(get(off,off),{local:undefined,limit:undefined});
+  assert.equal(get(on,{},route,200000).limit,110169);
+  for (const change of [{id:'other'},{provider:'other'},{api:'other'},{baseUrl:'https://example.invalid'}])
+    assert.equal(get(on,{}, {...route,...change},200000).limit,183616);
+  const settings = {reserveTokens:30000, modelOverrides:{'openai/gpt-5':{reserveTokens:0}}};
+  assert.equal(get(on,settings).local,872000);
+  assert.equal(get(on,settings,{...route,id:'gpt-6'}).local,842000);
+  assert.equal(get(on,{reserveTokens:-1}).local,855616);
+  assert.equal(get(on,{},route,Infinity).limit,undefined);
+  for (const threshold of [999,1000.1,855616,Infinity,NaN])
+    assert.equal(get({...on,threshold}).limit,855616);
+  for (const threshold of [1000,300000,855615]) assert.equal(get({...on,threshold}).limit,threshold);
+  const custom = data => ({type:'custom',customType:'pi-codex-compaction:automatic:v1:config',data});
+  const cli = ['--server-compaction','--server-compaction-threshold','300000'];
+  assert.equal(get(serverConfig([],cli)).limit,300000);
+  assert.equal(get(serverConfig([custom(off)],cli)).limit,855616);
+  assert.equal(get(serverConfig([custom(off),custom(on)],cli)).limit,300000);
+  assert.equal(get(serverConfig([custom({...on,threshold:200000})],cli)).limit,200000);
+  assert.equal(get(serverConfig([],['--server-compaction-threshold=oops'])).limit,855616);
+  const bridge = value => ({events:{emit:(key,q)=>{
+    assert.equal(key,'pi-codex-compaction:automatic:v1:query');
+    assert.equal(q.trigger,855616);
+    q.reply(value);
+  }}});
+  for (const reply of [null,300000])
+    assert.equal(limits(872000,{},route,bridge(reply),()=>assert.fail()).limit,reply??855616);
+
+  const sample = {tokens:300000,contextWindow:872000,percent:34.4};
+  for (const mode of ['window','both','compaction']) {
+    const result = figures(sample,855616,mode);
+    assert.equal(result.percent,mode==='window'?34.4:30000000/855616);
+    assert.equal(result.limitLabel,{window:'872000',both:'855616 (872000)',compaction:'855616'}[mode]);
+    assert.equal(figures(sample,undefined,mode).percent,34.4);
   }
   const usage = Function('ctx', part('const lastUsage =', 'const SESSION_STATS_TTL_MS') + 'return lastUsage()');
   const model = { provider: 'test', id: 'm' };
@@ -133,7 +192,20 @@ test('replay and check the patched footer', { skip: !process.env.CC_ORIGINAL }, 
   assert.equal(usage(ctx).lastInput, 272001);
   ctx.sessionManager.getBranch = () => [entry, { type: 'compaction' }];
   assert.equal(usage(ctx).lastInput, null);
+  assert.equal(bar(5000,513369,usage(ctx).lastInput),'accent');
+  ctx.sessionManager.getBranch = () => [entry];
+  ctx.model = {...model,id:'new'};
+  assert.equal(usage(ctx).lastInput,null);
+  ctx.model = model;
+  ctx.sessionManager.getBranch = () => [entry,{type:'model_change'}];
+  assert.equal(usage(ctx).lastInput,null);
   const theme = { fg: (key, value) => `<${key}>${value}`, getFgAnsi: key => `<${key}>` };
+  const gauge = Function('theme','rgbColor','styleText',part('const BAR_WIDTH =','const lastUsage =') +
+    'return barGauge')({...theme,getColorMode:()=> '256color'},(...v)=>v,
+      (s,{fg},mode)=>'<'+mode+':'+fg.join(',')+'>'+s+'<reset>');
+  assert.equal(gauge(31,'orange'),'<256color:255,140,0>███<reset><dim>░░░░░░░');
+  assert.equal(gauge(31,'warning'),'<warning>███<dim>░░░░░░░');
+  assert.match(src,/barGauge\(percent \?\? 0, color\) \+ theme.fg\("dim", ` \$\{pctLabel\}\/\$\{contextFigures.limitLabel\}`\),/);
   assert.match(plugin(theme, 'chatgpt plan 20% 50% 51%'), /<error>20%.*<warning>50%.*<success>51%/);
   const cache = Function('theme', 'cachePct', 'glyphs', part('const cacheLabel =', 'const rateMode =') +
     'return ' + src.match(/\[FOOTER_CACHE_KEY, (.+)\],/)[1]);

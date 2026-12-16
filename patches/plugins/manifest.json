@@ -29,7 +29,7 @@
     "files": {
       "src/automatic-compaction.ts": [
         "70792e691ba0380a331519f2cf135fb13fcc38176b1081bfc33cbf81a5810274",
-        "68e15d373388927612ba8987fa60f4227a88ca7d6ab066d570eb48bbb6d8b566"
+        "e43ef0720d832a35b453bb54bc3a8563b43a9323b7a6d766c90713d3e4e6c38b"
       ],
       "src/standalone-compaction.ts": [
         null,
@@ -40,13 +40,23 @@
         "3cb7f218abaf257cc6f2aa9f39de6122cf983647e662c6afe427d85a4adead72"
       ]
     },
-    "upgrade": {
-      "patch": "compact-codex",
-      "from": {
-        "src/automatic-compaction.ts": "3535559069d5bbd27d011d3f0bbe7a73aaf3b9605bbbaddd81e66307f97fcde0",
-        "src/standalone-compaction.ts": "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c",
-        "src/codex-compaction.ts": null
+    "upgrades": [
+      {
+        "patch": "compact-codex",
+        "from": {
+          "src/automatic-compaction.ts": "3535559069d5bbd27d011d3f0bbe7a73aaf3b9605bbbaddd81e66307f97fcde0",
+          "src/standalone-compaction.ts": "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c",
+          "src/codex-compaction.ts": null
+        }
+      },
+      {
+        "patch": "compact-status",
+        "from": {
+          "src/automatic-compaction.ts": "68e15d373388927612ba8987fa60f4227a88ca7d6ab066d570eb48bbb6d8b566",
+          "src/standalone-compaction.ts": "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c",
+          "src/codex-compaction.ts": "3cb7f218abaf257cc6f2aa9f39de6122cf983647e662c6afe427d85a4adead72"
+        }
       }
-    }
+    ]
   }
 }

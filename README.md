@@ -129,7 +129,7 @@ piup
 | 文件 SHA-256 和行为都符合已打补丁状态 | 不写入 |
 | 版本变了，但反向移除补丁可以还原 npm 原版，行为也符合 | 保留，不重复打 |
 | 更新前已启用，更新后回到干净原版 | 在临时目录试打，检查行为，再反向验证能否无损还原；通过才恢复 |
-| 上游原版通过全部或部分行为检查，或新版本 CHANGELOG 命中相关功能 | 提示可能已原生替代，先不写；CC 三个补丁是一个整体 |
+| 上游原版通过全部或部分行为检查，或新版本 CHANGELOG 命中相关功能 | 提示可能已原生替代，先不写；CC 的补丁链是一个整体 |
 | Pi 本体变了、压缩插件目标源码变了、缺少可信基准、原先未启用、冲突或测试失败 | 保留更新后的状态，提示复核，不自动移植 |
 
 `node audit.mjs` 和 `piup` 共用兼容性检查。除了旧补丁，还核对 Agent / Workflow 原生选项、配套 Skill 和 read、Todo / Ask 指导字段与关键上游文件指纹、Fusion / Goal 的版本、过滤、持久入口顺序、部署副本及共享压缩保护。`piup` 会比较升级前后；未选的优化不会被自动启用。启用了包装入口时还会隔离运行仓库的合成请求回放，不加载用户插件。它能发现已知结构漂移，不能证明线上缓存命中，也不能代替版本升级后对上游行为的人工判断。
@@ -156,7 +156,7 @@ node sync.mjs model                 # 预览默认 Provider 和模型
 node sync.mjs --apply model         # 确认 Codex 已登录且模型可用后再执行
 node sync.mjs style                 # 预览哪些键会变
 node sync.mjs --apply style         # 只合并 CC Style 配置
-node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下文
+node sync.mjs --apply footer        # 可选：重放四个补丁，顺序见下文
 ```
 
 一次只写一个模块。包装扩展只调整相关包条目，Todo / Ask 按 guidance 子字段合并，其他 JSON 按顶层键合并，**同名键会替换，包含整个数组**。比如工作机有自己的 Footer 排列，可以不执行 `--apply style`，让 Agent 只合并你想要的键。脚本只支持标准 JSON，拒绝写入符号链接。先让 Pi 完成正在运行的任务，改完 `/reload`，必要时重启。
@@ -247,7 +247,7 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 - `/server-compaction next`：不立即发请求。下一次符合条件的普通推理临时使用 1,000 token 阈值，之后恢复原设置。这不是强制服务端立即生成检查点。
 - `/server-compaction now`：先等会话空闲，需要一个正常结束的助手回复。OpenAI 保持独立 `/responses/compact`；Codex 使用 Pi 的 Codex OAuth 和 SSE，提交一个 `compaction_trigger`，不跨账号或切换 Provider，不做付费重试。仅接受单个有效、已完成的检查点，保留有上限的最近用户文本。服务端拒绝、取消或结果不完整时不替换历史。
 - Codex 的手动路径参考 [Codex Remote V2](https://github.com/openai/codex/blob/main/codex-rs/core/src/compact_remote_v2_attempt.rs)，不是公开 API 保证。离线测试复用了 Pi 的请求序列化及 SSE 解析，**没有证明特定订阅已开放这个能力**。切换 Provider 时建议新建会话，旧加密检查点不能跨路由复用。先保留两个登录。
-- 安装或从旧版升级：先 `node plugins.mjs compact`，确认后 `node plugins.mjs --apply compact`，在目标 Pi 会话执行 `/reload`。原版按顺序应用 `compact.patch` 和 `compact-codex.patch`，已验证的旧补丁只应用第二段；其他修改会拒绝覆盖。
+- 安装或从旧版升级：先 `node plugins.mjs compact`，确认后 `node plugins.mjs --apply compact`，在目标 Pi 会话执行 `/reload`。原版按顺序应用 `compact.patch`、`compact-codex.patch` 和 `compact-status.patch`，已验证的旧版只补缺少的部分；其他修改会拒绝覆盖。
 - 验证：`sh scripts/test-codex.sh` 使用本机 Pi 的公开模块、临时插件副本和模拟 HTTP；要求本地 npm 缓存有 0.3.1，或指定 `PIUP_ORIGINALS`。非托管安装可用 `PI_TEST_HOST` 指向含 Pi 的 node_modules 的父目录。检查新装/升级一致性、两条路由、一次性阈值、失败保护、用量和工具续接，不调用真实模型。
 
 ### 手动维护基准
@@ -256,18 +256,16 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 
 ## CC Style 本地补丁
 
-目标均为 `pi-cc-extensions/extensions/feature/shell/footer.ts`。安装包更新可能覆盖补丁。`node sync.mjs footer` 按 SHA-256 识别原版、已打前一或两个补丁、全部完成四种状态；其他版本或未知改动会停止。先在临时目录重放并逐步校验，通过才替换目标文件。想只用其中一项时请让 Agent 对照 diff 移植，不要强行跳过前置版本。
+目标均为 `pi-cc-extensions/extensions/feature/shell/footer.ts`。安装包更新可能覆盖补丁。`node sync.mjs footer` 按 SHA-256 识别原版、各个中间版本和最终版本；其他版本或未知改动会停止。先在临时目录重放并逐步校验，通过才替换目标文件。想只用其中一项时请让 Agent 对照 diff 移植，不要强行跳过前置版本。
 
 1. `01-live-average.patch`：生成时 `live`，整条指令 `agent_end` 后数值和标签切到 `avg`，不在工具调用间提前切换。保留 TTFT。
 2. `02-colors.patch`：最近请求的 Cache 低于 80% 标红，0% 和无数据分开。速率青色，TTFT 灰色。ChatGPT 剩余额度 ≤20% 红、≤50% 黄、其余绿。保留微信等插件的标准前景色。
-3. `03-context-tier.patch`：保留原来的窗口占比，旁边按 Pi 当前模型的 `cost.tiers[].inputTokensAbove` 提示 API 报价档位。不要用窗口大小、模型系列名或整个 Session 的累计 token 推算。
+3. `03-context-tier.patch`：旧版的 API 提示和最近一次输入统计。保留这一步，方便从旧版升级。
+4. `04-context-bar.patch`：去掉 API 提示文字，只给实心进度条上色。百分比和分母仍按 `footerContextLimit` 显示。
 
-| 例子 | 含义 |
-| --- | --- |
-| 无附加标签 | 还没到预警线，或模型没有提供阶梯价表；后者不代表一定不涨价 |
-| 黄色 `API →272k?` | 当前上下文估计已达到阈值的 90%，还没超过 |
-| 黄色 `API >272k?` | 估计下一次可能过线，压缩、工具输出等都会影响实际输入 |
-| 红色 `API >272k` | 同一模型上次有效请求的 `input + cacheRead + cacheWrite` 严格超过该档，不含输出；切模型或压缩后不沿用旧数据 |
+黄色表示到达模型最低有效 API 分档的 90%，严格超过才变橙色。同一模型最近一次有效输入（含读写缓存，不含输出）超过分档也显示橙色。红色优先：按最早生效的自动压缩阈值，达到 85% 就变红。模型没有分档时，达到压缩阈值的 75% 先变黄。没有自动压缩时，窗口用到 90% 变红。
+
+配套的 `compact-status.patch` 通过 Pi 事件返回常规阈值，能区分失败暂停、当前请求被跳过和一次性的 `next`。不装这个补丁时，如果 Pi 注册了 `server-compaction` 命令，底栏按 0.3.1 的路由、启动参数和当前分支设置估算，无法判断内部暂停或单次请求兼容性。没有插件时只看 Pi 本地设置。大段工具输出可能直接跨过预警线。
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
 

@@ -37,11 +37,13 @@ function patchPlugin(key) {
   const current = Object.entries(spec.files).map(([path, pair]) => [path, hash(join(dir, path)), pair]);
   if (current.every(([, hash, pair]) => hash === pair[1])) return '已应用';
   const original = current.every(([, hash, pair]) => hash === pair[0]);
-  const prior = spec.upgrade && current.every(([path, hash]) => hash === spec.upgrade.from[path]);
+  const upgrades = spec.upgrades ?? [];
+  const index = upgrades.findIndex(step => current.every(([path, hash]) => hash === step.from[path]));
+  const prior = index >= 0;
   if (!original && !prior) throw Error('有未知或不完整改动，不覆盖');
   const files = current.map(([path, hash, pair]) => [path, [hash, pair[1]]]);
   const series = original ? [key] : [];
-  if (spec.upgrade) series.push(spec.upgrade.patch);
+  series.push(...upgrades.slice(original ? 0 : index).map(step => step.patch));
 
   const cwd = mkdtempSync(join(tmpdir(), 'pi-patch-'));
   try {

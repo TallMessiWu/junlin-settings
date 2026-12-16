@@ -1,0 +1,287 @@
+--- a/footer.ts
++++ b/footer.ts
+@@ -14,7 +14,7 @@
+  */
+ 
+ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+-import { truncateToWidth } from "@earendil-works/pi-tui";
++import { rgbColor, styleText, truncateToWidth } from "@earendil-works/pi-tui";
+ import { existsSync } from "node:fs";
+ import { homedir } from "node:os";
+ import { join } from "node:path";
+@@ -87,7 +87,7 @@
+ 	model: ModelRef,
+ ): number | undefined {
+ 	const compaction = settings?.compaction;
+-	if (!(compaction?.enabled ?? true) || !(contextWindow > 0)) return undefined;
++	if (!(compaction?.enabled ?? true) || !Number.isFinite(contextWindow) || !(contextWindow > 0)) return undefined;
+ 	const override = model
+ 		? compaction?.modelOverrides?.[`${model.provider}/${model.id}`]
+ 		: undefined;
+@@ -349,23 +349,87 @@
+ 	return piUsageMod;
+ }
+ 
+-// 只对照当前模型的 API 价表。订阅额度和实际账单不一定按此规则计算。
+-function apiTierHint(
++// 仅对照公开 API 价表，不代表订阅扣费。颜色按 token 判断，与显示分母无关。
++function contextBarColor(
+ 	tiers: readonly { inputTokensAbove: number }[] | undefined,
+ 	lastInput: number | null,
+-	context: number | null | undefined,
+-): { color: "warning" | "error"; label: string } | undefined {
+-	const thresholds = (tiers ?? []).map(t => t.inputTokensAbove)
+-		.filter(n => Number.isFinite(n) && n > 0).sort((a, b) => b - a);
+-	const count = (n: number) => n % 1000 === 0 ? `${n / 1000}k` : String(n);
+-	for (const limit of thresholds) {
+-		if (lastInput !== null && lastInput > limit) {
+-			return { color: "error", label: `API >${count(limit)}` };
+-		}
+-		if (context != null && context >= limit * 0.9) {
+-			return { color: "warning", label: `API ${context > limit ? ">" : "→"}${count(limit)}?` };
++	tokens: number | null | undefined,
++	limit: number | undefined,
++	window: number,
++): "accent" | "warning" | "orange" | "error" {
++	const used = tokens != null && Number.isFinite(tokens) ? tokens : 0;
++	const red = limit ? Math.ceil(limit * 0.85) : Math.ceil(window * 0.9);
++	if (red > 0 && used >= red) return "error";
++
++	let tier = Infinity;
++	if (Array.isArray(tiers)) {
++		for (const item of tiers) {
++			const n = item?.inputTokensAbove;
++			if (Number.isFinite(n) && n > 0) tier = Math.min(tier, n);
+ 		}
++	}
++	if (tier === Infinity) return limit && used >= limit * 0.75 ? "warning" : "accent";
++	if (used > tier || (lastInput != null && Number.isFinite(lastInput) && lastInput > tier)) return "orange";
++	return used >= tier * 0.9 ? "warning" : "accent";
++}
++
++type ServerConfig = { enabled: boolean; threshold?: number };
++
++// Pi 的 getFlag 只能读取自己注册的参数。旧版没有查询事件时按 CLI 和当前分支估算。
++function serverConfig(branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>, argv: string[]): ServerConfig {
++	let raw: string | undefined;
++	for (const [i, arg] of argv.entries()) {
++		if (arg === "--") break;
++		if (arg === "--server-compaction-threshold") raw = argv[i + 1];
++		if (arg.startsWith("--server-compaction-threshold=")) raw = arg.split("=")[1];
+ 	}
++	for (let i = branch.length - 1; i >= 0; i--) {
++		const entry = branch[i];
++		if (entry.type !== "custom" || entry.customType !== "pi-codex-compaction:automatic:v1:config") continue;
++		const data = entry.data as ServerConfig | undefined;
++		if (typeof data?.enabled !== "boolean") continue;
++		if (typeof data.threshold === "number" && Number.isSafeInteger(data.threshold) && data.threshold >= 1000) return data;
++		return { enabled: data.enabled, threshold: raw === undefined ? undefined : Number(raw) };
++	}
++	// Pi 1.10 的布尔扩展参数出现即为 true；该插件的默认值也是 true。
++	return { enabled: true, threshold: raw === undefined ? undefined : Number(raw) };
++}
++
++function serverLimit(
++	pi: Pick<ExtensionAPI, "events"> | undefined,
++	model: ExtensionContext["model"],
++	trigger: number | undefined,
++	readFallback: () => ServerConfig | undefined,
++): number | undefined {
++	if (!model || !trigger) return;
++	const { provider, api, id, baseUrl } = model;
++	let observed: number | null | undefined;
++	pi?.events.emit("pi-codex-compaction:automatic:v1:query", {
++		route: { provider, api, id, baseUrl }, trigger,
++		reply: (value: number | null) => { observed = value; },
++	});
++	if (observed !== undefined) return observed ?? undefined;
++	const fallback = readFallback();
++	if (!fallback?.enabled || !/^gpt-(5|6)([.-]|$)/.test(id)) return;
++	const supported =
++		(provider === "openai" && api === "openai-responses" && baseUrl === "https://api.openai.com/v1") ||
++		(provider === "openai-codex" && api === "openai-codex-responses" && baseUrl === "https://chatgpt.com/backend-api");
++	const threshold = fallback.threshold ?? Math.floor(trigger * 0.6);
++	if (supported && Number.isSafeInteger(threshold) && threshold >= 1000 && threshold < trigger) return threshold;
++}
++
++function contextLimits(
++	window: number,
++	settings: CompactionSettingsView["compaction"],
++	model: ExtensionContext["model"],
++	pi: Pick<ExtensionAPI, "events"> | undefined,
++	readFallback: () => ServerConfig | undefined,
++) {
++	// 关闭 Pi 本地压缩不会关闭服务端；两者仍用同一份 reserve。
++	const trigger = compactionLimitTokens(window, { compaction: { ...settings, enabled: true } }, model);
++	const local = settings?.enabled === false ? undefined : trigger;
++	const server = serverLimit(pi, model, trigger, readFallback);
++	return { local, limit: server && local ? Math.min(server, local) : server ?? local };
+ }
+ 
+ function colorPluginChip(theme: any, text: string): string {
+@@ -400,8 +464,8 @@
+ let refreshCurrentUsage: (() => void) | undefined;
+ let refreshCurrentMcpChip: (() => void) | undefined;
+ /** 工具/命令列表在 pi API 上，而 footer 工厂只拿得到 ctx，加载时记下来。 */
+-let extensionApi: Pick<ExtensionAPI, "getAllTools" | "getCommands" | "getSettings"> | undefined;
+-const cachedCompactionLimit = createCompactionLimitCache(() => extensionApi?.getSettings?.());
++let extensionApi: Pick<ExtensionAPI, "getAllTools" | "getCommands" | "getSettings" | "events"> | undefined;
++let refreshContext: (() => void) | undefined;
+ 
+ const createCustomFooterFactory =
+ 	(ctx: ExtensionContext) => (tui: any, theme: any, footerData: any) => {
+@@ -517,6 +581,29 @@
+ 		const usageRefreshTimer = setInterval(refreshUsage, USAGE_REFRESH_INTERVAL_MS);
+ 		usageRefreshTimer.unref?.();
+ 
++		// getSettings 返回全局和项目合并后的深拷贝。用现有定时器兜底捕获 Pi 设置菜单变化。
++		let settings = extensionApi?.getSettings()?.compaction;
++		const hasServer = extensionApi?.getCommands().some(
++			cmd => cmd.source === "extension" && cmd.name === "server-compaction",
++		);
++		let fallback: ServerConfig | undefined;
++		let configLeaf: string | null | undefined;
++		const readFallback = () => {
++			if (!hasServer) return;
++			const leaf = ctx.sessionManager.getLeafId();
++			if (configLeaf !== leaf) {
++				fallback = serverConfig(ctx.sessionManager.getBranch(), process.argv.slice(2));
++				configLeaf = leaf;
++			}
++			return fallback;
++		};
++		const refreshSettings = () => {
++			const next = extensionApi?.getSettings()?.compaction;
++			if (JSON.stringify(settings) === JSON.stringify(next)) return;
++			settings = next;
++			tui.requestRender();
++		};
++
+ 		// 内置 MCP 的状态不经 setStatus 暴露，只能轮询 pi API 与 mcp.json 推算
+ 		const refreshMcp = () => {
+ 			if (disposed) return;
+@@ -529,7 +616,10 @@
+ 		};
+ 		refreshCurrentMcpChip = refreshMcp;
+ 		refreshMcp();
+-		const mcpRefreshTimer = setInterval(refreshMcp, MCP_REFRESH_INTERVAL_MS);
++		const mcpRefreshTimer = setInterval(() => {
++			refreshMcp();
++			refreshSettings();
++		}, MCP_REFRESH_INTERVAL_MS);
+ 		mcpRefreshTimer.unref?.();
+ 
+ 		// 分支变化时重新选择基准，并拒绝旧分支的异步查询结果。
+@@ -540,13 +630,14 @@
+ 
+ 		// ---- pi-cc-status 风格：上下文条形图 ----
+ 		const BAR_WIDTH = 10;
+-		const BAR_WARNING = 80; // >= 80% 转 warning 色
+-		const BAR_ERROR = 95; // >= 95% 转 error 色
+-		const barGauge = (pct: number): string => {
++		const barGauge = (pct: number, color: ReturnType<typeof contextBarColor>): string => {
+ 			const clamped = Math.max(0, Math.min(100, pct));
+ 			const filled = Math.round((clamped / 100) * BAR_WIDTH);
+-			const color = clamped >= BAR_ERROR ? "error" : clamped >= BAR_WARNING ? "warning" : "accent";
+-			return theme.fg(color, "█".repeat(filled)) + theme.fg("dim", "░".repeat(BAR_WIDTH - filled));
++			const solid = "█".repeat(filled);
++			const bar = color === "orange"
++				? styleText(solid, { fg: rgbColor(255, 140, 0) }, theme.getColorMode())
++				: theme.fg(color, solid);
++			return bar + theme.fg("dim", "░".repeat(BAR_WIDTH - filled));
+ 		};
+ 
+ 		// pi-cc-status showCachePercent：最近一条助手消息的 cacheRead 占比
+@@ -555,16 +646,15 @@
+ 			const branch = ctx.sessionManager.getBranch();
+ 			for (let i = branch.length - 1; i >= 0; i--) {
+ 				const e = branch[i];
+-				if (e.type === "compaction") break;
++				if (e.type === "compaction" || e.type === "model_change") break;
+ 				if (e.type !== "message" || e.message.role !== "assistant") continue;
+ 				const m = e.message;
+-				if (m.model !== ctx.model?.id || m.provider !== ctx.model?.provider ||
+-					m.stopReason === "error" || m.stopReason === "aborted") break;
++				if (m.model !== ctx.model?.id || m.provider !== ctx.model?.provider || m.api !== ctx.model?.api) break;
++				if (m.stopReason === "error" || m.stopReason === "aborted") continue;
+ 				const u = m.usage;
+-				if (!u) break;
++				if (!u || ![u.input, u.cacheWrite, u.cacheRead].every(n => Number.isSafeInteger(n) && n >= 0)) continue;
+ 				const total = u.input + u.cacheWrite + u.cacheRead;
+ 				if (total > 0) return { cachePct: (u.cacheRead * 100) / total, lastInput: total };
+-				break;
+ 			}
+ 			return empty;
+ 		};
+@@ -583,9 +673,15 @@
+ 					lastInput: number | null;
+ 			  }
+ 			| undefined;
++		refreshContext = () => {
++			statsMemo = undefined;
++			configLeaf = undefined;
++			refreshSettings();
++			tui.requestRender();
++		};
+ 		const sessionStats = () => {
+ 			const model = ctx.model;
+-			const key = `${ctx.sessionManager.getLeafId() ?? ""}|${model?.provider}/${model?.id}|${ctx.thinkingLevel ?? ""}`;
++			const key = `${ctx.sessionManager.getLeafId() ?? ""}|${model?.provider}/${model?.id}|${model?.api}|${model?.contextWindow}|${ctx.thinkingLevel ?? ""}`;
+ 			if (
+ 				statsMemo &&
+ 				key === statsMemoKey &&
+@@ -624,17 +720,16 @@
+ 		const render = (width: number): string[] => {
+ 			const model = ctx.model;
+ 			const { contextUsage, cost, tokens, cachePct, lastInput } = sessionStats();
+-			const tier = apiTierHint(model?.cost?.tiers, lastInput, contextUsage?.tokens);
+ 			const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow ?? 0;
++			const { local, limit } = contextLimits(contextWindow, settings, model, extensionApi, readFallback);
++			const color = contextBarColor(model?.cost?.tiers, lastInput, contextUsage?.tokens, limit, contextWindow);
+ 			const contextFigures = contextChipFigures(
+ 				{
+ 					tokens: contextUsage?.tokens ?? null,
+ 					contextWindow,
+ 					percent: contextUsage?.percent ?? null,
+ 				},
+-				config.footerContextLimit === "window"
+-					? undefined
+-					: cachedCompactionLimit(contextWindow, model),
++				local,
+ 				config.footerContextLimit,
+ 			);
+ 			const percent = contextFigures.percent;
+@@ -718,8 +813,7 @@
+ 				],
+ 				[
+ 					FOOTER_CONTEXT_KEY,
+-					barGauge(percent ?? 0) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`) +
+-						(tier ? theme.fg(tier.color, ` ${tier.label}`) : ""),
++					barGauge(percent ?? 0, color) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`),
+ 				],
+ 				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg(cachePct !== null && cachePct < 80 ? "error" : "dim", cacheLabel) : ""],
+ 				[FOOTER_RATE_KEY, rateLabel ? colorTokenRate(theme, rateLabel) : ""],
+@@ -767,6 +861,7 @@
+ 				unsubBranch();
+ 				if (currentTui === tui) {
+ 					currentTui = undefined;
++					refreshContext = undefined;
+ 					refreshCurrentGitStats = undefined;
+ 					refreshCurrentUsage = undefined;
+ 					refreshCurrentMcpChip = undefined;
+@@ -803,9 +898,14 @@
+ 	});
+ 	// 模型/思考级别变化时强制重渲染（自定义 footer 不会被内置 invalidate() 触达）
+ 	pi.on("model_select", () => {
+-		currentTui?.requestRender();
++		refreshContext?.();
+ 		refreshCurrentUsage?.();
+ 	});
++	pi.on("session_tree", () => refreshContext?.());
++	pi.on("session_compact", () => refreshContext?.());
++	pi.on("turn_start", () => refreshContext?.());
++	pi.on("message_end", () => currentTui?.requestRender());
++	pi.on("turn_end", () => currentTui?.requestRender());
+ 	pi.on("thinking_level_select", () => currentTui?.requestRender());
+ 	// 工具执行完成后立即刷新；定时器只负责兜底捕获外部文件变化。
+ 	pi.on("tool_execution_end", () => {

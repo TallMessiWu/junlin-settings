@@ -259,7 +259,7 @@ integration('release notes can flag replacement outside the patched file', t => 
   assert.equal(fx.installed(),fx.replacement);
 });
 integration('partially adopted footer stops the entire patch chain', t => {
-  const fx=upgrade(t,'footer',(_,patched)=>patched.replace('function apiTierHint(', 'function anotherHint('));
+  const fx=upgrade(t,'footer',(_,patched)=>patched.replace('function contextBarColor(', 'function anotherHint('));
   const result=fx.run();
   assert.equal(result.status,2);
   assert.match(result.stdout,/部分行为已存在.*live-average.*context-tier/);

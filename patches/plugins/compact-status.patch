@@ -1,0 +1,63 @@
+--- a/src/automatic-compaction.ts
++++ b/src/automatic-compaction.ts
+@@ -330,6 +330,23 @@
+ 
+   const enabled = () => override?.enabled ?? pi.getFlag("server-compaction") === true;
+   const requested = () => enabled() || pendingNow;
++  const regularThreshold = (trigger: number) => {
++    const raw = override?.threshold ?? pi.getFlag("server-compaction-threshold");
++    return raw === undefined ? Math.floor(trigger * 0.6) : Number(raw);
++  };
++  const valid = (threshold: number, trigger: number) =>
++    Number.isSafeInteger(threshold) && threshold >= MIN_THRESHOLD && threshold < trigger;
++
++  // Read-only, synchronous Pi event. Never report the one-shot threshold or share request/auth data.
++  let skippedRoute: string | undefined;
++  pi.events.on("pi-codex-compaction:automatic:v1:query", query => {
++    if (!record(query) || typeof query.reply !== "function" || typeof query.trigger !== "number") return;
++    const model = query.route as Model<any>;
++    const threshold = regularThreshold(query.trigger);
++    const available = enabled() && !blocked && supports(model) && valid(threshold, query.trigger) &&
++      !(inTurn && skippedRoute === modelKey(model));
++    query.reply(available ? threshold : null);
++  });
+   const reset = (_event: unknown, ctx: ExtensionContext) => {
+     inTurn = false;
+     compacting = false;
+@@ -356,7 +373,7 @@
+   pi.on("session_start", reset);
+   pi.on("session_tree", reset);
+   pi.on("session_shutdown", () => { attempt = undefined; inTurn = false; warmingModel = undefined; });
+-  pi.on("turn_start", () => { inTurn = true; attempt = undefined; currentToolNames = undefined; retryEntry = undefined; });
++  pi.on("turn_start", () => { skippedRoute = undefined; inTurn = true; attempt = undefined; currentToolNames = undefined; retryEntry = undefined; });
+   pi.on("session_before_compact", async (event, ctx) => {
+     compacting = true;
+     attempt = undefined;
+@@ -503,6 +520,7 @@
+     if (inTurn && !compacting) warmingModel = undefined;
+     const model = ctx.model;
+     if (!supports(model) || !record(event.payload) || event.payload.model !== model.id) return;
++    if (inTurn && !compacting) skippedRoute = modelKey(model);
+     let payload = event.payload;
+     if (payload.previous_response_id != null || payload.conversation != null) return;
+     // Never splice a conventional checkpoint into a deadline-bearing history.
+@@ -513,9 +531,8 @@
+     const perModel = settings?.modelOverrides?.[`${model.provider}/${model.id}`];
+     const reserve = perModel?.reserveTokens ?? settings?.reserveTokens ?? 16_384;
+     const trigger = model.contextWindow - reserve;
+-    const raw = override?.threshold ?? pi.getFlag("server-compaction-threshold");
+-    const threshold = pendingNow ? MIN_THRESHOLD : raw === undefined ? Math.floor(trigger * 0.6) : Number(raw);
+-    const validThreshold = Number.isSafeInteger(threshold) && threshold >= MIN_THRESHOLD && threshold < trigger;
++    const threshold = pendingNow ? MIN_THRESHOLD : regularThreshold(trigger);
++    const validThreshold = valid(threshold, trigger);
+     const snapshot = requested() && !blocked && inTurn && !compacting && validThreshold && !incompatible(payload, true)
+       ? hybridTools(payload, currentToolNames)
+       : undefined;
+@@ -543,6 +560,7 @@
+       model: model.id, identity: credential,
+       leafId: ctx.sessionManager.getLeafId(), invalid: false, completed: false,
+       items: new Map(), itemBytes: 0, started: performance.now() };
++    skippedRoute = undefined;
+     warmingModel = modelKey(model);
+     return { ...payload, store: false, stream: true,
+       context_management: [{ type: "compaction", compact_threshold: threshold }] };

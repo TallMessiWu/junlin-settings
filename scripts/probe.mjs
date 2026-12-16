@@ -55,17 +55,17 @@ if (key === 'footer') {
       && /<error>20%.*<warning>50%.*<success>51%/.test(plan) && colorPluginChip(theme,green).includes(green)
       && speed.includes('<thinkingXhigh>128 tok/s<dim> (TTFT: 500ms)');`);
   probe('context-tier', () => `
-    ${part(f,'function apiTierHint','function colorPluginChip')}
+    ${part(f,'function contextBarColor','function colorPluginChip')}
     const msg = {type:'message',message:{role:'assistant',provider:'test',model:'m',usage:{input:1,cacheRead:190000,cacheWrite:10000,output:99}}};
     const branch = [msg], ctx = {model:{id:'m',provider:'test'},sessionManager:{getBranch:()=>branch}};
     ${part(f,'const lastUsage =','const SESSION_STATS_TTL_MS')}
     if(lastUsage().lastInput !== 200001) return false;
     branch.push({type:'compaction'}); if(lastUsage().lastInput !== null) return false;
+    if (!${JSON.stringify(f.includes('barGauge(percent ?? 0, color)') && !f.includes('apiTierHint'))}) return false;
     return [100000,200000,272000].every(n=>{
-      const tiers = [{inputTokensAbove:n}];
-      return !apiTierHint([],n+1,n+1) && !apiTierHint(tiers,0,n*.9-1)
-        && apiTierHint(tiers,0,n*.9)?.color==='warning' && apiTierHint(tiers,n,n+1)?.color==='warning'
-        && apiTierHint(tiers,n+1,n+1)?.color==='error'; });`);
+      const color = (tokens, last=0) => contextBarColor([{inputTokensAbove:n}], last, tokens, 2*n, 3*n);
+      return color(n*.9-1)==='accent' && color(n*.9)==='warning' && color(n)==='warning'
+        && color(n+1)==='orange' && color(0,n+1)==='orange' && color(1.7*n)==='error'; });`);
 } else if (key === 'todo') {
   probe('scroll-hide', () => `
     ${tail(strip(files['todo-overlay.ts']), 'class TodoOverlay')}
@@ -111,13 +111,18 @@ if (key === 'footer') {
       ${part(src,'function persistent(', 'function fallbackSummary(')}
       ${tail(src, 'function registerAutomaticCompaction(')}
       let cmd, count=0; const entries=[];
-      Object.assign(pi,{registerFlag(){},registerCommand:(_,c)=>cmd=c.handler,getSettings:()=>({}),getFlag:()=>undefined,
+      Object.assign(pi,{events:{on:(k,fn)=>handlers.query=fn},registerFlag(){},registerCommand:(_,c)=>cmd=c.handler,getSettings:()=>({}),getFlag:()=>undefined,
         appendEntry:(_,v)=>entries.push(v.pending)});
       registerAutomaticCompaction(pi);
       const ctx={model:{provider:'openai',api:'openai-responses',baseUrl:'https://api.openai.com/v1',id:'gpt-6',contextWindow:200000},
         sessionManager:{getSessionId:()=>1,getLeafId:()=>1},waitForIdle:async()=>{},compact:o=>{count++;o.onComplete()}};
       if (${codex}) Object.assign(ctx.model,{provider:'openai-codex',api:'openai-codex-responses',baseUrl:'https://chatgpt.com/backend-api'});
-      await cmd('now',ctx); await cmd('next',ctx); handlers.turn_start();
+      await cmd('now',ctx); await cmd('on 5000',ctx);
+      let limit;
+      const query = () => handlers.query({route:ctx.model,trigger:10000,reply:n=>limit=n});
+      query(); if(limit!==5000) return false;
+      await cmd('off',ctx); query(); if(limit!==null) return false;
+      entries.length=0; await cmd('next',ctx); handlers.turn_start();
       const request=()=>handlers.before_provider_request({payload:{model:'gpt-6',input:[]}},ctx);
       const first=await request(), second=await request();
       return count===1 && entries.join(',')==='true,false' && first.context_management[0].compact_threshold===1000 && !second;`;

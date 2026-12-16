@@ -50,15 +50,16 @@ const messages = model => normalizeContext({systemPrompt:'system',messages:[
 
 function harness(t, provider=codex, respond=()=>sse([done,complete])) {
   const model=pick(provider);
-  const hooks={}, notices=[], entries=[], calls=[];
+  const hooks={}, flags={}, notices=[], entries=[], calls=[];
   const controller=new AbortController();
   const history=messages(model);
   const projected=history.map((message,i)=>({sourceEntry:{id:String(i),type:'message',message},messages:[message]}));
   let command, finished;
   const pi={
+    events:{on:(name,fn)=>{hooks[name]=fn}},
     on:(name,fn)=>{hooks[name]=fn}, registerFlag(){}, registerCommand:(_,def)=>{command=def.handler},
     appendEntry:(customType,data)=>entries.push({type:'custom',customType,data}),
-    getSettings:()=>({}), getFlag:()=>undefined,
+    getSettings:()=>({}), getFlag:name=>flags[name],
   };
   const ctx={
     model,hasUI:true,ui:{notify:text=>notices.push(text)},waitForIdle:async()=>{},
@@ -80,9 +81,47 @@ function harness(t, provider=codex, respond=()=>sse([done,complete])) {
     calls.push({endpoint:String(endpoint),body:JSON.parse(raw),redirect:init.redirect,account:headers.get('chatgpt-account-id')});
     return respond(ctx,controller);
   });
-  return {ctx,hooks,calls,entries,projected,notices,controller,command:action=>command(action,ctx),
+  function limit(trigger=855616) {
+    let result;
+    hooks['pi-codex-compaction:automatic:v1:query']({route:ctx.model,trigger,reply:n=>result=n});
+    return result;
+  }
+  return {ctx,hooks,calls,entries,projected,notices,controller,flags,limit,command:action=>command(action,ctx),
     now:async()=>{await command('now',ctx);return finished}};
 }
+
+test('automatic threshold follows flags, branch, route, request eligibility and failure pause', async t=>{
+  const {ctx,hooks,entries,flags,limit,command,calls}=harness(t);
+  flags['server-compaction']=true;
+  assert.equal(limit(),513369);
+  flags['server-compaction-threshold']='300000';
+  assert.equal(limit(),300000);
+  assert.equal(limit(300000),null);
+  flags['server-compaction-threshold']='999';
+  assert.equal(limit(),null);
+  await command('on 120000');
+  await command('next');
+  assert.equal(limit(),120000);
+  hooks.turn_start();
+  const send=extra=>hooks.before_provider_request({payload:{model:ctx.model.id,input:[],...extra}},ctx);
+  await send({conversation:'skip'});
+  assert.equal(limit(),null);
+  assert.equal((await send()).context_management[0].compact_threshold,1000);
+  assert.equal(limit(),120000);
+  await hooks.turn_end({outcome:'error'},ctx);
+  assert.equal(limit(),null);
+  hooks.session_tree({},ctx);
+  assert.equal(limit(),120000);
+  await command('off');
+  await command('next');
+  assert.equal(limit(),null);
+  entries.length=1;
+  hooks.session_tree({},ctx);
+  assert.equal(limit(),120000);
+  ctx.model={...ctx.model,baseUrl:'https://example.invalid'};
+  assert.equal(limit(),null);
+  assert.equal(calls.length,0);
+});
 
 for (const provider of [api,codex]) {
   test(provider.id + ': next survives reload, skips incompatible requests and fires only once', async t=>{
