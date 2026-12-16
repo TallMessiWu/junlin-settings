@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { guidance } from './rpiv-sync.mjs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { specs, trial, probes, root } from './scripts/patches.mjs';
 
 const read = path => readFileSync(path, 'utf8');
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'test-piup-'));
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), 'test-piup-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const write = (file, data) => {
     mkdirSync(dirname(join(dir, file)), {recursive:true});
@@ -20,12 +21,14 @@ set -e
 if [ "$1" = --version ]; then cat version; exit; fi
 echo "$@" > args
 if [ -e replacement ]; then cp -R replacement/. npm/node_modules/; fi
+if [ -e next ]; then cp -R next/. .; fi
 if [ "$SCENARIO" = host ]; then echo 2.0 > version; fi
 if [ "$SCENARIO" = fail ]; then exit 9; fi
 `);
   const run = (scenario = '', args = [], script = 'piup.mjs') => spawnSync(process.execPath, [join(root, script), ...args], {
     cwd:dir, encoding:'utf8', timeout:15000,
-    env:{ PATH:join(dir,'bin') + ':' + process.env.PATH, PI_CODING_AGENT_DIR:dir, SCENARIO:scenario, HOME:dir },
+    env:{ PATH:join(dir,'bin') + ':' + process.env.PATH, PI_CODING_AGENT_DIR:dir, SCENARIO:scenario, HOME:dir, XDG_CONFIG_HOME:join(dir,'xdg'), TMPDIR:dir,
+      PI_AI_FIXTURE:dir, PIUP_ORIGINALS:dir },
   });
   return {dir, write, run};
 }
@@ -40,9 +43,148 @@ test('only piup without options calls pi update --all; failed updates never repl
   assert.equal(run('host').status, 2);
 });
 
+const audit = fx => fx.run('', [], 'audit.mjs');
+const packages = [
+  { source: 'npm:pi-background-tasks@2.6.10', extensions: ['dist/extensions/anthropic-attribution.js'] },
+  './opt/fusion/entry.ts', { source: 'npm:pi-goal-x', extensions: [] }, './opt/junlin-goal/index.ts', 'npm:pi-codex-compaction',
+];
+function loadout(t) {
+  const fx = fixture(t);
+  for (const [src, dest] of [['fusion','fusion'], ['goal','junlin-goal'], ['compaction.mjs','compaction.mjs']]) {
+    cpSync(join(root,'extensions',src), join(fx.dir,'opt',dest), {recursive:true});
+  }
+  fx.write('settings.json', JSON.stringify({packages}));
+  fx.write('npm/node_modules/pi-goal-x/package.json',JSON.stringify({
+    name:'pi-goal-x',version:'0.36.4',pi:{extensions:['extensions/goal.ts']},
+  }));
+  fx.write('npm/node_modules/pi-goal-x/extensions/goal.ts', `throw Error('installed code must never run')`);
+  return fx;
+}
+
+test('cold audit and intentional opt-outs are read-only and do not require optional packs', t => {
+  const fx = fixture(t);
+  assert.equal(audit(fx).status, 0);
+  assert(!existsSync(join(fx.dir,'args')));
+  assert(!existsSync(join(fx.dir,'settings.json')));
+  fx.write('settings.json', JSON.stringify({packages:['npm:pi-background-tasks', 'npm:pi-goal-x']}));
+  const optOut = JSON.stringify({toolDescriptionMode:'custom',workflowToolExposure:'deferred'});
+  fx.write('subagents.json',optOut);
+  fx.write('xdg/rpiv-todo/config.json', JSON.stringify({guidance:{description:'private',promptSnippet:'private'}}));
+  const result = fx.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /deferred/);
+  assert.doesNotMatch(result.stdout, /private|仓库合成前缀/);
+  assert.equal(read(join(fx.dir,'subagents.json')), optOut);
+  fx.write('version','1.11.0');
+  assert.equal(audit(fx).status, 2);
+});
+
+test('effective project settings, Workflow Skill and read are assessed independently', t => {
+  const fx = fixture(t);
+  fx.write('subagents.json',JSON.stringify({toolDescriptionMode:'compact',workflowToolExposure:'skill'}));
+  fx.write('.pi/subagents.json',JSON.stringify({toolDescriptionMode:'full'}));
+  fx.write('.pi/settings.json',JSON.stringify({defaultTools:['-read']}));
+  const result = audit(fx);
+  assert.equal(result.status, 2);
+  assert.match(result.stdout,/Agent.*full.*项目覆盖.*compact/);
+  assert.match(result.stdout,/Workflow.*skill.*read=未确认.*workflow-authoring/);
+  fx.write('.pi/settings.json',JSON.stringify({defaultTools:['-read','+read']}));
+  assert.match(audit(fx).stdout,/Workflow.*read=可用/);
+  fx.write('.pi/settings.json',JSON.stringify({codemode:{mode:'only'}}));
+  assert.match(audit(fx).stdout,/read=未确认/);
+});
+
+test('XDG and legacy select only repository guidance fields; drift is reported without private text', t => {
+  const fx = fixture(t);
+  const ask = 'rpiv-ask-user-question/config.json';
+  fx.write('.config/'+ask,JSON.stringify({guidance:{...guidance.ask,promptSnippet:'private'}}));
+  fx.write('xdg/rpiv-todo/config.json',JSON.stringify({guidance:{...guidance.todo,description:'private'}}));
+  const result = audit(fx);
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/Ask.*旧 .*description=一致.*promptGuidelines=一致/);
+  assert.match(result.stdout,/Todo.*promptGuidelines=一致/);
+  fx.write('xdg/'+ask,JSON.stringify({guidance:{description:'private'}}));
+  fx.write('next/xdg/'+ask,JSON.stringify({guidance:{description:'private2'}}));
+  const changed = fx.run();
+  assert.match(changed.stdout,/Ask.*description=自定义.*promptGuidelines=未选.*更新前后.*上游 guidance/);
+  assert.doesNotMatch(result.stdout + changed.stdout, /private/);
+  fx.write('xdg/'+ask,'{private');
+  assert.match(audit(fx).stdout,/Ask.*无效/);
+});
+
+test('persistent order, version and original fingerprints are separate from isolated synthetic evidence', t => {
+  const fx = loadout(t);
+  fx.write('replacement/pi-goal-x/package.json', JSON.stringify({name:'pi-goal-x',version:'0.37.0'}));
+  const result = fx.run();
+  assert.equal(result.status,2,result.stdout+result.stderr);
+  assert.match(result.stdout,/Goal.*0\.36\.4 → 0\.37\.0.*原包功能源码指纹/);
+  assert.match(result.stdout,/仓库合成前缀.*通过.*非安装副本/);
+  assert.doesNotMatch(result.stdout,/过滤冲突|顺序应为|副本缺失|副本指纹冲突|installed code/);
+  assert.equal(read(join(fx.dir,'settings.json')),JSON.stringify({packages}));
+  fx.write('replacement/pi-goal-x/extensions/goal.ts','// changed at the same version');
+  assert.match(fx.run().stdout,/Goal.*更新前后配置或功能指纹变化/);
+});
+
+test('missing persistent entry is not inferred from an opt copy or repaired on update', t => {
+  const fx = loadout(t);
+  const settings = JSON.stringify({packages:[packages[0], 'npm:pi-goal-x']});
+  fx.write('next/settings.json', settings);
+  const result = fx.run();
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/Fusion.*未启用.*持久入口缺失/);
+  assert.match(result.stdout,/Goal.*未引用副本/);
+  assert.equal(read(join(fx.dir,'settings.json')),settings);
+});
+
+test('duplicate paths, filters, shared cache fix, linked and missing copies require review, never repair', t => {
+  const fx = loadout(t);
+  fx.write('settings.json',JSON.stringify({packages:[packages[4],'npm:pi-background-tasks',...packages.slice(1,4)]}));
+  fx.write('.pi/settings.json',JSON.stringify({extensions:[packages[3]]}));
+  fx.write('opt/compaction.mjs','// stale');
+  fx.write('opt/fusion/idle.mjs','// stale');
+  rmSync(join(fx.dir,'opt/junlin-goal/profile.mjs'));
+  const result = audit(fx);
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/Fusion.*过滤冲突.*顺序应为.*idle.mjs.*副本指纹冲突.*缓存修复漂移/);
+  assert.match(result.stdout,/Goal.*重复.*profile.mjs 副本缺失/);
+  assert.equal(read(join(fx.dir,'opt/compaction.mjs')),'// stale');
+  symlinkSync(join(root,'extensions/goal/profile.mjs'),join(fx.dir,'opt/junlin-goal/profile.mjs'));
+  assert.match(audit(fx).stdout,/Goal.*不安全链接/);
+});
+
 // An opt-in clean npm fixture set. Never use or update the actual installed packages.
 const originals = process.env.PIUP_ORIGINALS;
 const integration = (name, fn) => test(name, {skip:!originals}, fn);
+
+// Optional expanded set of unpacked public releases, including the shared RPIV reader.
+test('pinned full loadout passes; upstream guidance drift does not block independent patch recovery',
+  {skip: !originals || !existsSync(join(originals,'pi-goal-x'))}, t => {
+    const fx = loadout(t);
+    const extra = ['@juicesharp/rpiv-todo','@juicesharp/rpiv-ask-user-question','@tintinweb/pi-subagents'];
+    fx.write('settings.json', JSON.stringify({packages:[...extra.map(name => 'npm:'+name), ...packages]}));
+    fx.write('subagents.json', JSON.stringify({toolDescriptionMode:'compact',workflowToolExposure:'skill'}));
+    for (const [i, key] of ['todo','ask'].entries()) {
+      fx.write(`xdg/${extra[i].split('/')[1]}/config.json`, JSON.stringify({guidance:guidance[key]}));
+    }
+    for (const name of [...extra, '@juicesharp/rpiv-config', 'pi-background-tasks', 'pi-goal-x', 'pi-codex-compaction']) {
+      cpSync(join(originals,name), join(fx.dir,'npm/node_modules',name), {recursive:true});
+    }
+    for (const key of ['compact','todo']) {
+      for (const [path,data] of Object.entries(trial(key,source(key)).files)) fx.write(`npm/node_modules/${specs[key].package}/${path}`,data);
+    }
+    const clean = audit(fx);
+    assert.equal(clean.status,0,clean.stdout+clean.stderr);
+    assert.match(clean.stdout,/Fusion.*共享压缩修复、过滤及顺序一致/);
+    fx.write(`next/xdg/rpiv-todo/config.json`, JSON.stringify({guidance:{...guidance.todo,promptSnippet:'custom'}}));
+    const unrelated = fx.run();
+    assert.equal(unrelated.status,0,unrelated.stdout+unrelated.stderr);
+    fx.write(`replacement/${extra[1]}/config.ts`,'// guidance removed');
+    fx.write(`replacement/${extra[0]}/todo-overlay.ts`,source('todo')['todo-overlay.ts']);
+    const changed = fx.run();
+    assert.equal(changed.status,2,changed.stdout+changed.stderr);
+    assert.match(changed.stdout,/Ask.*上游 guidance源码指纹变化/);
+    assert.match(changed.stdout,/rpiv-todo.*已恢复/);
+  });
 function source(key) {
   const spec = specs[key];
   return Object.fromEntries(Object.keys(spec.files).map(path => {

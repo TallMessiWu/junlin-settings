@@ -132,6 +132,8 @@ piup
 | 上游原版通过全部或部分行为检查，或新版本 CHANGELOG 命中相关功能 | 提示可能已原生替代，先不写；CC 三个补丁是一个整体 |
 | Pi 本体变了、压缩插件目标源码变了、缺少可信基准、原先未启用、冲突或测试失败 | 保留更新后的状态，提示复核，不自动移植 |
 
+`node audit.mjs` 和 `piup` 共用兼容性检查。除了旧补丁，还核对 Agent / Workflow 原生选项、配套 Skill 和 read、Todo / Ask 指导字段与关键上游文件指纹、Fusion / Goal 的版本、过滤、持久入口顺序、部署副本及共享压缩保护。`piup` 会比较升级前后；未选的优化不会被自动启用。启用了包装入口时还会隔离运行仓库的合成请求回放，不加载用户插件。它能发现已知结构漂移，不能证明线上缓存命中，也不能代替版本升级后对上游行为的人工判断。
+
 出现提示时，在本仓启动 Pi，输入 `/skill:junlin-check-patches`。退出码 2 表示需要复核；更新本身失败则保留原命令失败码，不重打。恢复按包处理，不能回滚 `pi update` 本身；有未记录的本地改动请先另存。
 
 目前支持标准用户级 npm 目录，使用 Node.js 24+、Git、npm 和 tar。版本变化时优先按目标文件指纹判断；需要干净对照时只用 `npm pack --offline --ignore-scripts` 读取精确版本，不在真实目录解包。行为探针在权限受限的 Node 子进程中用模拟事件检查关键片段，不连接账号。它依赖可识别的源码结构，不等于完整 UI、网络或宿主兼容性测试。Pi 本体变化及行为相似但实现不同的情况需要人工判断，不自动删除补丁。
@@ -281,7 +283,7 @@ GOAL_FIXTURE=/path/to/pi-goal-x FUSION_FIXTURE=/path/to/pi-background-tasks node
 PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combined.test.mjs
 ```
 
-`maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。`FUSION_PI_FIXTURE` 指向可信 Pi 1.10.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
+`maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。完整的升级对照用例还要求 `PIUP_ORIGINALS` 在原有四个基准包外包含对应版本的 `pi-goal-x`、`pi-background-tasks`、`@tintinweb/pi-subagents`、`@juicesharp/rpiv-ask-user-question` 和 `@juicesharp/rpiv-config`。`FUSION_PI_FIXTURE` 指向可信 Pi 1.10.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
 
 联合测试不联网。两个仓内扩展共用模拟宿主和合成插件工厂；默认跳过三项 Pi 序列化用例。指定夹具后，用真实 `prepareResponsesPrompt` 检查有序 `input` 和工具表，覆盖 26 轮不激活、12 轮后两种激活顺序、重复使用、完成、空闲压缩和重新激活。早期指令被改写时对照必须失败。
 

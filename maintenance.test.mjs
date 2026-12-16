@@ -36,7 +36,8 @@ esac\n`, { mode: 0o700 });
       for (const part of ['package.json', 'dist', 'extensions']) cpSync(join(dir, part), join(target, part), { recursive: true });
     }
     const settings = join(agent, 'settings.json');
-    const initial = { packages: ['npm:pi-background-tasks', 'npm:pi-goal-x'], theme: 'local' };
+    const background = { source: 'npm:pi-background-tasks', extensions: ['dist/extensions/background-tasks.js'] };
+    const initial = { packages: [background, 'npm:pi-goal-x'], theme: 'local' };
     writeFileSync(settings, JSON.stringify(initial));
     sync('--apply', 'fusion');
     sync('--apply', 'goal');
@@ -49,6 +50,7 @@ esac\n`, { mode: 0o700 });
     assert.equal(readFileSync(settings, 'utf8'), deployed);
     sync('--rollback', 'fusion');
     assert.ok(JSON.parse(readFileSync(settings)).packages.includes('./opt/junlin-goal/index.ts'));
+    assert.deepEqual(JSON.parse(readFileSync(settings)).packages[0], background);
     run('node', join(repo, 'audit.mjs'));
     sync('--rollback', 'goal');
     assert.deepEqual(JSON.parse(readFileSync(settings)), initial);

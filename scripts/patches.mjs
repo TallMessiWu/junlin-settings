@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
+import { agent } from '../rpiv-sync.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const root = fileURLToPath(new URL('../', import.meta.url));
-const agent = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
 const json = file => JSON.parse(readFileSync(file, 'utf8'));
 const patchDir = join(root, 'patches');
 const footer = json(join(patchDir, 'footer.json'));

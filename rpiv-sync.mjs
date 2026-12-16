@@ -39,6 +39,8 @@ function inspect(path, directory = false) {
   return stat;
 }
 
+export { names, guidance, xdg, legacy, inspect, validate };
+
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const text = x => typeof x === 'string' && x.length > 0;
 function parse(raw) {
