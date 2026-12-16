@@ -2,6 +2,8 @@ import { closeSync, lstatSync, openSync, readFileSync, rmSync, writeFileSync } f
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
+import inventory from './inventory.json' with { type:'json' };
+
 const pkg = '@tintinweb/pi-subagents';
 const agent = {
   key: 'toolDescriptionMode', target: 'compact', fallback: 'full',
@@ -36,13 +38,16 @@ function settings(path, { key, modes }) {
   return { before, current };
 }
 
-function checkPlugin(root) {
+function checkPlugin(root, rollback) {
   const dir = join(root, 'npm/node_modules', pkg);
   const manifest = join(dir, 'package.json');
   if (!regularFile(manifest)) throw Error(`未找到 ${pkg}，请先检查插件安装`);
   const { name, version } = object(readFileSync(manifest, 'utf8'), manifest);
-  console.log(pkg, typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) ? version : '未知版本');
-  if (name !== pkg || version !== '0.27.0') throw Error('插件兼容性未知，请先复核版本');
+  const valid = typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version);
+  console.log(pkg, valid ? version : '未知版本');
+  if (name !== pkg || !valid || (!rollback && version !== inventory.packages['npm:' + pkg])) {
+    throw Error('插件兼容性未知，请先复核版本');
+  }
   if (!regularFile(join(dir, 'src/index.ts'))) throw Error('插件入口缺失，请检查安装');
   return dir;
 }
@@ -78,7 +83,7 @@ const serialize = data => JSON.stringify(data, null, 2) + '\n';
 
 export function syncSubagents(root, options) {
   root = resolve(root.replace(/^~(?=\/|$)/, () => homedir()));
-  const dir = checkPlugin(root);
+  const dir = checkPlugin(root, options.rollback);
   const field = options.name === 'workflow' ? workflow : agent;
   const path = join(root, 'subagents.json');
   const project = join(process.cwd(), '.pi/subagents.json');

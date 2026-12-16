@@ -22,7 +22,7 @@ test('deploy both → audit → simulated piup from another directory → indepe
     writeFileSync(join(bin, 'pi'), `#!/bin/sh
 case "$*" in
   --version) echo 1.10.0;;
-  'update --all') echo update >> "$HOME/updates";;
+  'update --all --no-approve') echo update >> "$HOME/updates";;
   *) exit 99;;
 esac\n`, { mode: 0o700 });
     const run = (...args) => {

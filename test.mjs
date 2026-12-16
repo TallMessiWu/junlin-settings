@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const agent = mkdtempSync(join(tmpdir(), 'test-junlin-'));
+const agent = mkdtempSync(join(realpathSync(tmpdir()), 'test-junlin-'));
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
 const shell = join(cc, 'extensions/feature/shell');
 const footer = join(shell, 'footer.ts');
@@ -14,7 +14,7 @@ const settings = join(agent, 'settings.json');
 const read = file => readFileSync(file, 'utf8');
 const save = (file, value) => writeFileSync(file, JSON.stringify(value));
 mkdirSync(shell, { recursive: true });
-save(join(cc, 'package.json'), { version: '1.0.27' });
+save(join(cc, 'package.json'), { name: 'pi-cc-extensions', version: '1.0.27' });
 test.after(() => rmSync(agent, { recursive: true, force: true }));
 
 function run(...args) {

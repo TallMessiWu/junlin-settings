@@ -32,6 +32,17 @@ function machine(t, custom = true) {
   return { home, env, config, manifest, install, run };
 }
 
+test('插件版本变化后按已写入的字段回退，不放宽新部署', t => {
+  const m = machine(t);
+  m.install('todo');
+  put(m.config('todo'), { unrelated:42 });
+  m.run(0, '--apply', 'todo');
+  m.install('todo','2.17.0');
+  m.run(0, '--rollback', 'todo');
+  assert.deepEqual(read(m.config('todo')), { unrelated:42 });
+  m.run(1, '--apply', 'todo');
+});
+
 test('入口缺失或链接时不写配置和回退记录', t => {
   const m = machine(t);
   m.install('ask');

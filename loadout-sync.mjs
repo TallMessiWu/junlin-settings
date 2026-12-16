@@ -5,19 +5,22 @@ import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { pinnedVersion } from './extensions/fusion/pin.mjs';
 
+import inventory from './inventory.json' with { type:'json' };
+
 const background = 'dist/extensions/background-tasks.js';
 const attribution = 'dist/extensions/anthropic-attribution.js';
 const specs = {
   fusion: {
-    name: 'pi-background-tasks', version: '2.6.10', dir: 'fusion', entry: 'entry.ts',
+    name: 'pi-background-tasks', dir: 'fusion', entry: 'entry.ts',
     extensions: [background, attribution],
     required: ['dist/src/extension.js', 'dist/src/fusion-extension.js', 'dist/src/delegate-extension.js'],
   },
   goal: {
-    name: 'pi-goal-x', version: '0.36.4', dir: 'junlin-goal', entry: 'index.ts',
+    name: 'pi-goal-x', dir: 'junlin-goal', entry: 'index.ts',
     extensions: ['extensions/goal.ts'], required: ['dist/shell.js'],
   },
 };
+for (const spec of Object.values(specs)) spec.version = inventory.packages['npm:' + spec.name];
 const repo = join(import.meta.dirname, 'extensions');
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const serialize = value => JSON.stringify(value, null, 2) + '\n';
@@ -47,19 +50,20 @@ function tree(dir) {
 }
 const hashes = files => Object.fromEntries(Object.entries(files).map(([name, text]) => [name, hash(text)]));
 
-function checkHost(root, spec) {
+function checkHost(root, spec, rollback) {
   const version = execFileSync('pi', ['--version'], {
     encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
     env: { ...process.env, PI_CODING_AGENT_DIR: root },
   }).trim();
-  check(version === '1.10.0', '仅支持 Pi 1.10.0');
+  const compatible = (actual, expected) => rollback ? typeof actual === 'string' && /^\d+\.\d+\.\d+$/.test(actual) : actual === expected;
+  check(compatible(version, inventory.pi), `仅支持 Pi ${inventory.pi}`);
   const dir = join(root, 'npm/node_modules', spec.name), path = join(dir, 'package.json');
   const pkg = parse(read(path), path), entries = pkg?.pi?.extensions;
-  check(pkg?.name === spec.name && pkg.version === spec.version, `需要 ${spec.name}@${spec.version}`);
+  check(pkg?.name === spec.name && compatible(pkg.version, spec.version), `需要 ${spec.name}@${spec.version}`);
   check(Array.isArray(entries) && entries.every(x => typeof x === 'string') &&
     equal(entries.map(x => x.replace(/^\.\//, '')).sort(), [...spec.extensions].sort()), '未知 pi.extensions');
   for (const file of [...spec.extensions, ...spec.required]) check(stat(join(dir, file)), `缺少 ${file}`);
-  if (spec === specs.fusion) check(pinnedVersion(dir) === spec.version, 'Fusion 发行文件指纹不符');
+  if (!rollback && spec === specs.fusion) check(pinnedVersion(dir) === spec.version, 'Fusion 发行文件指纹不符');
 }
 
 function checkScope(root, settings, spec) {
@@ -137,7 +141,7 @@ function plan(agentRoot, key, { rollback, adoptFrom } = {}) {
   const settingsPath = join(root, 'settings.json'), backup = join(root, `.${key}-loadout.rollback.json`);
   const before = read(settingsPath), settings = parse(before, settingsPath);
   checkScope(root, settings, spec);
-  checkHost(root, spec);
+  checkHost(root, spec, rollback);
   const { packages } = settings, { index, paired } = locate(packages, spec, wrapper);
   const current = packages[index];
   const info = stat(backup);

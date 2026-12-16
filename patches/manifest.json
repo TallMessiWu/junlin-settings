@@ -1,0 +1,76 @@
+{
+  "name": {
+    "package": "@pi-archimedes/session-name",
+    "files": {
+      "src/index.ts": [
+        "a3f41b58de350c585e8a0d495e469d41a3e979d5cbc9a50faa051a5a31a9a21a",
+        "3bec83acad78766914a999ee436a434eadfab43478fecac2a50b78f5b052837e"
+      ],
+      "src/terminal-title.ts": [
+        null,
+        "6ff2a569fc57be71f79a58caf4b502dac622f29fc79b281228d787eeb473dea4"
+      ]
+    }
+  },
+  "todo": {
+    "package": "@juicesharp/rpiv-todo",
+    "files": {
+      "todo-overlay.ts": [
+        "b014987297acef50644e20ffb6887db524714324cc8c739d068d6df9c5d45456",
+        "b4db166aa67db46eedfb7452cb6d2e974a94073c6e26d679ad2eb51f62d48da0"
+      ]
+    }
+  },
+  "compact": {
+    "package": "pi-codex-compaction",
+    "files": {
+      "src/automatic-compaction.ts": [
+        "70792e691ba0380a331519f2cf135fb13fcc38176b1081bfc33cbf81a5810274",
+        "e43ef0720d832a35b453bb54bc3a8563b43a9323b7a6d766c90713d3e4e6c38b"
+      ],
+      "src/standalone-compaction.ts": [
+        null,
+        "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c"
+      ],
+      "src/codex-compaction.ts": [
+        null,
+        "3cb7f218abaf257cc6f2aa9f39de6122cf983647e662c6afe427d85a4adead72"
+      ]
+    },
+    "previous": [
+      {
+        "src/automatic-compaction.ts": "3535559069d5bbd27d011d3f0bbe7a73aaf3b9605bbbaddd81e66307f97fcde0",
+        "src/standalone-compaction.ts": "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c",
+        "src/codex-compaction.ts": null
+      },
+      {
+        "src/automatic-compaction.ts": "68e15d373388927612ba8987fa60f4227a88ca7d6ab066d570eb48bbb6d8b566",
+        "src/standalone-compaction.ts": "81e089ca853054cd5457359909e016f09bba78f09a94f68502f931a6b29c6c6c",
+        "src/codex-compaction.ts": "3cb7f218abaf257cc6f2aa9f39de6122cf983647e662c6afe427d85a4adead72"
+      }
+    ]
+  },
+  "footer": {
+    "package": "pi-cc-extensions",
+    "files": {
+      "extensions/feature/shell/footer.ts": [
+        "97408f3285c26a07e4ef56b9e5bdee068c060f2c451dca36a8738648bbbcdb07",
+        "37bbb91b2bdb550c475b59d6cb96205977ee763c061d27596547e7b49a211b35"
+      ]
+    },
+    "previous": [
+      {
+        "extensions/feature/shell/footer.ts": "fca5d8d56f6ef9fb33f5fb639c3f6c46a7245d18b21e82be7e2d4faae013602c"
+      },
+      {
+        "extensions/feature/shell/footer.ts": "49aa9bcb8c02e09103ebfa526a9de7a51c95173089815cf2ee8ed6eb692a6717"
+      },
+      {
+        "extensions/feature/shell/footer.ts": "41523dafac73662e2b017367c33254bf0c736d5c0f7e1f72d22e66b249f3c2b1"
+      },
+      {
+        "extensions/feature/shell/footer.ts": "a9454361a75e00fe4e03db3326a37acde7a850bb8112d4679f1ea007180e49f1"
+      }
+    ]
+  }
+}

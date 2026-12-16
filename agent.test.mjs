@@ -29,6 +29,16 @@ function machine(t, version = '0.27.0') {
   return { cwd, root, config, project, env, run };
 }
 
+test('已升级的 Agent 可按本机记录回退，不能重新应用', t => {
+  const { root, run, config } = machine(t);
+  save(config, { keep: true });
+  assert.equal(run('--apply', 'agent').status, 0);
+  save(join(root,'npm/node_modules',pkg,'package.json'), { name:pkg, version:'0.28.0' });
+  assert.equal(run('--rollback','agent').status, 0);
+  assert.deepEqual(read(config), { keep:true });
+  assert.equal(run('--apply','agent').status, 1);
+});
+
 test('不回显非版本号的插件元数据', t => {
   for (const version of ['0.27.0\nprivateValue', { privateValue: true }]) {
     const r = machine(t, version).run('agent');

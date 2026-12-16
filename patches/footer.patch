@@ -1,5 +1,5 @@
---- a/footer.ts
-+++ b/footer.ts
+--- a/extensions/feature/shell/footer.ts
++++ b/extensions/feature/shell/footer.ts
 @@ -14,7 +14,7 @@
   */
  
@@ -18,27 +18,36 @@
  	const override = model
  		? compaction?.modelOverrides?.[`${model.provider}/${model.id}`]
  		: undefined;
-@@ -349,23 +349,87 @@
+@@ -290,7 +290,7 @@
+ 	const out = new Map<string, string>();
+ 	for (const [key, text] of cachedExtensionStatuses) {
+ 		if (isSkippedFooterStatusKey(key) || isBuiltinFooterKey(key)) continue;
+-		out.set(key, text);
++		out.set(key, stripAnsi(text));
+ 	}
+ 	out.set(PI_USAGE_KEY, cachedLocalUsageText);
+ 	const mcpChip = ownMcpChip();
+@@ -302,8 +302,8 @@
+ 	cachedExtensionStatuses.clear();
+ 	for (const [key, raw] of entries) {
+ 		if (isSkippedFooterStatusKey(key)) continue;
+-		const text = stripAnsi(raw.replace(/[\r\n\t]+/g, " ").trim());
+-		if (text) cachedExtensionStatuses.set(key, text);
++		const text = raw.replace(/[\r\n\t]+/g, " ").trim();
++		if (stripAnsi(text).trim()) cachedExtensionStatuses.set(key, text);
+ 	}
+ }
+ 
+@@ -349,11 +349,112 @@
  	return piUsageMod;
  }
  
--// 只对照当前模型的 API 价表。订阅额度和实际账单不一定按此规则计算。
--function apiTierHint(
+-function colorUsageChip(theme: any, text: string): string {
+-	return theme.fg("dim", stripAnsi(text));
 +// 仅对照公开 API 价表，不代表订阅扣费。颜色按 token 判断，与显示分母无关。
 +function contextBarColor(
- 	tiers: readonly { inputTokensAbove: number }[] | undefined,
- 	lastInput: number | null,
--	context: number | null | undefined,
--): { color: "warning" | "error"; label: string } | undefined {
--	const thresholds = (tiers ?? []).map(t => t.inputTokensAbove)
--		.filter(n => Number.isFinite(n) && n > 0).sort((a, b) => b - a);
--	const count = (n: number) => n % 1000 === 0 ? `${n / 1000}k` : String(n);
--	for (const limit of thresholds) {
--		if (lastInput !== null && lastInput > limit) {
--			return { color: "error", label: `API >${count(limit)}` };
--		}
--		if (context != null && context >= limit * 0.9) {
--			return { color: "warning", label: `API ${context > limit ? ">" : "→"}${count(limit)}?` };
++	tiers: readonly { inputTokensAbove: number }[] | undefined,
++	lastInput: number | null,
 +	tokens: number | null | undefined,
 +	limit: number | undefined,
 +	window: number,
@@ -52,13 +61,13 @@
 +		for (const item of tiers) {
 +			const n = item?.inputTokensAbove;
 +			if (Number.isFinite(n) && n > 0) tier = Math.min(tier, n);
- 		}
++		}
 +	}
 +	if (tier === Infinity) return limit && used >= limit * 0.75 ? "warning" : "accent";
 +	if (used > tier || (lastInput != null && Number.isFinite(lastInput) && lastInput > tier)) return "orange";
 +	return used >= tier * 0.9 ? "warning" : "accent";
-+}
-+
+ }
+ 
 +type ServerConfig = { enabled: boolean; threshold?: number };
 +
 +// Pi 的 getFlag 只能读取自己注册的参数。旧版没有查询事件时按 CLI 和当前分支估算。
@@ -68,7 +77,7 @@
 +		if (arg === "--") break;
 +		if (arg === "--server-compaction-threshold") raw = argv[i + 1];
 +		if (arg.startsWith("--server-compaction-threshold=")) raw = arg.split("=")[1];
- 	}
++	}
 +	for (let i = branch.length - 1; i >= 0; i--) {
 +		const entry = branch[i];
 +		if (entry.type !== "custom" || entry.customType !== "pi-codex-compaction:automatic:v1:config") continue;
@@ -116,24 +125,57 @@
 +	const local = settings?.enabled === false ? undefined : trigger;
 +	const server = serverLimit(pi, model, trigger, readFallback);
 +	return { local, limit: server && local ? Math.min(server, local) : server ?? local };
- }
++}
++
++function colorPluginChip(theme: any, text: string): string {
++	const plain = stripAnsi(text);
++	if (/^chatgpt plan /i.test(plain)) {
++		return theme.fg("dim", plain).replace(/\b(\d{1,3})%/g, (pct: string, n: string) =>
++			theme.fg(+n <= 20 ? "error" : +n <= 50 ? "warning" : "success", pct) + theme.getFgAnsi("dim"),
++		);
++	}
++	// 保留插件的前景色（如微信在线标记），不透传光标移动等控制序列。
++	const colored = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, (seq) => {
++		if (/^\x1b\[(?:0|39)?m$/.test(seq)) return theme.getFgAnsi("dim");
++		return /^\x1b\[(?:3[0-7]|9[0-7]|38;5;\d{1,3}|38;2;\d{1,3};\d{1,3};\d{1,3})m$/.test(seq) ? seq : "";
++	});
++	return theme.fg("dim", colored);
++}
++
++function colorTokenRate(theme: any, label: string): string {
++	return theme.fg("dim", label).replace(/[\d.]+k? tok\/s/, (speed: string) =>
++		theme.fg("thinkingXhigh", speed) + theme.getFgAnsi("dim"),
++	);
++}
++
+ let currentTui: any = undefined;
++let agentRunning = false;
+ let refreshCurrentGitStats: ((reset?: boolean) => void) | undefined;
  
- function colorPluginChip(theme: any, text: string): string {
-@@ -400,8 +464,8 @@
+ /** Apply a /ccstyle Git mode change immediately, without recreating the footer. */
+@@ -362,12 +463,13 @@
+ }
  let refreshCurrentUsage: (() => void) | undefined;
  let refreshCurrentMcpChip: (() => void) | undefined;
- /** 工具/命令列表在 pi API 上，而 footer 工厂只拿得到 ctx，加载时记下来。 */
+-/** 工具/命令列表在 pi API 上，而 footer 工厂只拿得到 ctx，加载时记下来。 */
 -let extensionApi: Pick<ExtensionAPI, "getAllTools" | "getCommands" | "getSettings"> | undefined;
 -const cachedCompactionLimit = createCompactionLimitCache(() => extensionApi?.getSettings?.());
-+let extensionApi: Pick<ExtensionAPI, "getAllTools" | "getCommands" | "getSettings" | "events"> | undefined;
++type FooterSession = { api: ExtensionAPI; dispose?: () => void };
++let activeSession: FooterSession | undefined;
 +let refreshContext: (() => void) | undefined;
  
  const createCustomFooterFactory =
- 	(ctx: ExtensionContext) => (tui: any, theme: any, footerData: any) => {
-@@ -517,6 +581,29 @@
+-	(ctx: ExtensionContext) => (tui: any, theme: any, footerData: any) => {
++	(ctx: ExtensionContext, session: FooterSession) => (tui: any, theme: any, footerData: any) => {
++		const extensionApi = session.api;
+ 		currentTui = tui;
+ 		const sep = theme.fg("muted", " · ");
+ 		const joinChips = (parts: string[]) => parts.filter(Boolean).join(sep);
+@@ -479,6 +581,30 @@
+ 		refreshUsage();
  		const usageRefreshTimer = setInterval(refreshUsage, USAGE_REFRESH_INTERVAL_MS);
  		usageRefreshTimer.unref?.();
- 
++
 +		// getSettings 返回全局和项目合并后的深拷贝。用现有定时器兜底捕获 Pi 设置菜单变化。
 +		let settings = extensionApi?.getSettings()?.compaction;
 +		const hasServer = extensionApi?.getCommands().some(
@@ -151,16 +193,16 @@
 +			return fallback;
 +		};
 +		const refreshSettings = () => {
++			if (disposed) return;
 +			const next = extensionApi?.getSettings()?.compaction;
 +			if (JSON.stringify(settings) === JSON.stringify(next)) return;
 +			settings = next;
 +			tui.requestRender();
 +		};
-+
+ 
  		// 内置 MCP 的状态不经 setStatus 暴露，只能轮询 pi API 与 mcp.json 推算
  		const refreshMcp = () => {
- 			if (disposed) return;
-@@ -529,7 +616,10 @@
+@@ -492,7 +618,10 @@
  		};
  		refreshCurrentMcpChip = refreshMcp;
  		refreshMcp();
@@ -172,7 +214,7 @@
  		mcpRefreshTimer.unref?.();
  
  		// 分支变化时重新选择基准，并拒绝旧分支的异步查询结果。
-@@ -540,13 +630,14 @@
+@@ -503,27 +632,33 @@
  
  		// ---- pi-cc-status 风格：上下文条形图 ----
  		const BAR_WIDTH = 10;
@@ -192,29 +234,37 @@
  		};
  
  		// pi-cc-status showCachePercent：最近一条助手消息的 cacheRead 占比
-@@ -555,16 +646,15 @@
+-		const getCachePct = (): number => {
++		const lastUsage = () => {
++			const empty = { cachePct: null, lastInput: null };
  			const branch = ctx.sessionManager.getBranch();
  			for (let i = branch.length - 1; i >= 0; i--) {
  				const e = branch[i];
--				if (e.type === "compaction") break;
 +				if (e.type === "compaction" || e.type === "model_change") break;
  				if (e.type !== "message" || e.message.role !== "assistant") continue;
- 				const m = e.message;
--				if (m.model !== ctx.model?.id || m.provider !== ctx.model?.provider ||
--					m.stopReason === "error" || m.stopReason === "aborted") break;
+-				const u = e.message.usage;
+-				if (!u) return 0;
++				const m = e.message;
 +				if (m.model !== ctx.model?.id || m.provider !== ctx.model?.provider || m.api !== ctx.model?.api) break;
 +				if (m.stopReason === "error" || m.stopReason === "aborted") continue;
- 				const u = m.usage;
--				if (!u) break;
++				const u = m.usage;
 +				if (!u || ![u.input, u.cacheWrite, u.cacheRead].every(n => Number.isSafeInteger(n) && n >= 0)) continue;
  				const total = u.input + u.cacheWrite + u.cacheRead;
- 				if (total > 0) return { cachePct: (u.cacheRead * 100) / total, lastInput: total };
--				break;
+-				return total > 0 ? (u.cacheRead * 100) / total : 0;
++				if (total > 0) return { cachePct: (u.cacheRead * 100) / total, lastInput: total };
  			}
- 			return empty;
+-			return 0;
++			return empty;
  		};
-@@ -583,9 +673,15 @@
- 					lastInput: number | null;
+ 
+ 		// 三个会话统计每帧重算会全量遍历 session，长会话把 pi 钉在 100% CPU（issue #80）。
+@@ -536,12 +671,19 @@
+ 					contextUsage: ReturnType<typeof ctx.getContextUsage>;
+ 					cost: number;
+ 					tokens: number;
+-					cachePct: number;
++					cachePct: number | null;
++					lastInput: number | null;
  			  }
  			| undefined;
 +		refreshContext = () => {
@@ -230,11 +280,23 @@
  			if (
  				statsMemo &&
  				key === statsMemoKey &&
-@@ -624,17 +720,16 @@
+@@ -570,7 +712,7 @@
+ 				contextUsage: ctx.getContextUsage(),
+ 				cost,
+ 				tokens,
+-				cachePct: getCachePct(),
++				...lastUsage(),
+ 			};
+ 			statsMemoKey = key;
+ 			statsMemoAt = performance.now();
+@@ -578,18 +720,19 @@
+ 		};
+ 
  		const render = (width: number): string[] => {
++			if (disposed) return [];
  			const model = ctx.model;
- 			const { contextUsage, cost, tokens, cachePct, lastInput } = sessionStats();
--			const tier = apiTierHint(model?.cost?.tiers, lastInput, contextUsage?.tokens);
+-			const { contextUsage, cost, tokens, cachePct } = sessionStats();
++			const { contextUsage, cost, tokens, cachePct, lastInput } = sessionStats();
  			const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow ?? 0;
 +			const { local, limit } = contextLimits(contextWindow, settings, model, extensionApi, readFallback);
 +			const color = contextBarColor(model?.cost?.tiers, lastInput, contextUsage?.tokens, limit, contextWindow);
@@ -251,26 +313,111 @@
  				config.footerContextLimit,
  			);
  			const percent = contextFigures.percent;
-@@ -718,8 +813,7 @@
+@@ -620,17 +763,17 @@
+ 			const mcpChip = ownMcpChip();
+ 			if (mcpChip) pluginTexts.set(MCP_STATUS_KEY, mcpChip);
+ 			const layout = resolveFooterChipLayout(layoutFromConfig(), [...pluginTexts.keys()]);
+-			const dimPlugin = (text: string) => colorUsageChip(theme, text);
+ 
+ 			const pctLabel = percent === null || percent === undefined ? "?" : `${Math.floor(percent)}%`;
+ 			const glyphs = footerGlyphs(config.footerNerdIcons);
+ 			const cacheLabel =
+-				cachePct > 0 ? `${glyphs.cache ? `${glyphs.cache} ` : ""}${Math.floor(cachePct)}%` : "";
++				cachePct !== null ? `${glyphs.cache ? `${glyphs.cache} ` : ""}${Math.floor(cachePct)}%` : "";
++			const rateMode = agentRunning ? config.footerTokenRateMode : "average";
+ 			const rateLabel = config.footerTokenRate
+ 				? formatTokenRate(
+-						displayTokenRate(config.footerTokenRateMode),
++						displayTokenRate(rateMode),
+ 						currentTtftMs(),
+-						config.footerTokenRateMode,
++						rateMode,
+ 						config.footerTokenRateTtft,
+ 					)
+ 				: "";
+@@ -673,10 +816,10 @@
  				],
  				[
  					FOOTER_CONTEXT_KEY,
--					barGauge(percent ?? 0) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`) +
--						(tier ? theme.fg(tier.color, ` ${tier.label}`) : ""),
+-					barGauge(percent ?? 0) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`),
 +					barGauge(percent ?? 0, color) + theme.fg("dim", ` ${pctLabel}/${contextFigures.limitLabel}`),
  				],
- 				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg(cachePct !== null && cachePct < 80 ? "error" : "dim", cacheLabel) : ""],
- 				[FOOTER_RATE_KEY, rateLabel ? colorTokenRate(theme, rateLabel) : ""],
-@@ -767,6 +861,7 @@
+-				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg("dim", cacheLabel) : ""],
+-				[FOOTER_RATE_KEY, rateLabel ? theme.fg("dim", rateLabel) : ""],
++				[FOOTER_CACHE_KEY, cacheLabel ? theme.fg(cachePct !== null && cachePct < 80 ? "error" : "dim", cacheLabel) : ""],
++				[FOOTER_RATE_KEY, rateLabel ? colorTokenRate(theme, rateLabel) : ""],
+ 				[FOOTER_COST_KEY, costChip],
+ 				[FOOTER_TOKENS_KEY, tokensLabel ? theme.fg("dim", tokensLabel) : ""],
+ 				[FOOTER_CWD_KEY, place],
+@@ -690,7 +833,7 @@
+ 						.map((key) => {
+ 							if (isBuiltinFooterKey(key)) return builtinChips.get(key) ?? "";
+ 							const text = visibleFooterPluginTexts([key], [], pluginTexts)[0];
+-							return text ? dimPlugin(text) : "";
++							return text ? colorPluginChip(theme, text) : "";
+ 						}),
+ 				);
+ 			const line1 = lineOf(layout.footerLine1Keys);
+@@ -705,12 +848,13 @@
+ 			return [fit(line1), ...(line2 ? [fit(line2)] : []), ...(line3 ? [fit(line3)] : [])];
+ 		};
+ 
+-		return {
++		const footer = {
+ 			render,
+ 			invalidate(): void {
+-				tui.requestRender();
++				if (!disposed) tui.requestRender();
+ 			},
+ 			dispose(): void {
++				if (disposed) return;
+ 				disposed = true;
+ 				gitRefresher.dispose();
+ 				usageAbort?.abort();
+@@ -719,21 +863,26 @@
+ 				clearInterval(usageRefreshTimer);
+ 				clearInterval(mcpRefreshTimer);
  				unsubBranch();
- 				if (currentTui === tui) {
+-				if (currentTui === tui) {
++				if (session.dispose !== footer.dispose) return;
++				session.dispose = undefined;
++				if (activeSession === session) {
  					currentTui = undefined;
 +					refreshContext = undefined;
  					refreshCurrentGitStats = undefined;
  					refreshCurrentUsage = undefined;
  					refreshCurrentMcpChip = undefined;
-@@ -803,9 +898,14 @@
- 	});
+ 				}
+ 			},
+ 		};
++		session.dispose = footer.dispose;
++		return footer;
+ 	};
+ 
+ /** Apply the configured custom footer without disturbing another extension's footer when disabled. */
+ export function applyCustomFooter(ctx: ExtensionContext): void {
+-	if (!ctx?.hasUI || typeof ctx.ui?.setFooter !== "function" || !config.enableCustomFooter) return;
++	if (!activeSession || !ctx?.hasUI || typeof ctx.ui?.setFooter !== "function" || !config.enableCustomFooter) return;
+ 	try {
+-		ctx.ui.setFooter(createCustomFooterFactory(ctx));
++		ctx.ui.setFooter(createCustomFooterFactory(ctx, activeSession));
+ 	} catch (err) {
+ 		ctx.ui.notify(`footer error: ${err instanceof Error ? err.message : String(err)}`, "error");
+ 	}
+@@ -746,12 +895,25 @@
+ }
+ 
+ export default function (pi: ExtensionAPI) {
+-	extensionApi = pi;
++	const session: FooterSession = { api: pi };
++	// 工具调用之间仍属同一条指令，直到 agent_end 才切换为整段平均。
++	pi.on("agent_start", () => {
++		agentRunning = true;
++	});
++	pi.on("agent_end", () => {
++		agentRunning = false;
++		currentTui?.requestRender();
++	});
  	// 模型/思考级别变化时强制重渲染（自定义 footer 不会被内置 invalidate() 触达）
  	pi.on("model_select", () => {
 -		currentTui?.requestRender();
@@ -285,3 +432,16 @@
  	pi.on("thinking_level_select", () => currentTui?.requestRender());
  	// 工具执行完成后立即刷新；定时器只负责兜底捕获外部文件变化。
  	pi.on("tool_execution_end", () => {
+@@ -762,6 +924,12 @@
+ 
+ 	// 启动 / /reload / 新建会话 时按配置恢复
+ 	pi.on("session_start", (_event, ctx) => {
++		activeSession = session;
++		agentRunning = false;
+ 		applyCustomFooter(ctx);
+ 	});
++	pi.on("session_shutdown", () => {
++		session.dispose?.();
++		if (activeSession === session) activeSession = undefined;
++	});
+ }

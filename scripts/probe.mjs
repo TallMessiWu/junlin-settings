@@ -67,17 +67,43 @@ if (key === 'footer') {
       return color(n*.9-1)==='accent' && color(n*.9)==='warning' && color(n)==='warning'
         && color(n+1)==='orange' && color(0,n+1)==='orange' && color(1.7*n)==='error'; });`);
 } else if (key === 'todo') {
-  probe('scroll-hide', () => `
-    ${tail(strip(files['todo-overlay.ts']), 'class TodoOverlay')}
-    const overlay = new TodoOverlay(), view = { mode:'fullscreen',isFollowingOutput:true,viewportTop:100,
-      requestRender(){},requestViewRender(){} };
-    const original = view.requestViewRender;
-    overlay.attachScrollObserver(view); view.requestViewRender();
-    view.viewportTop = 50; view.isFollowingOutput = false; view.requestViewRender();
-    if(!overlay.hiddenByScroll) return false;
-    view.isFollowingOutput = true; view.requestViewRender();
-    if(overlay.hiddenByScroll) return false;
-    overlay.clearScrollObserver(); return view.requestViewRender === original;`);
+  probe('scroll-hide', () => `${theme}
+    const t = (_, fallback) => fallback, truncateToWidth = line => line;
+    const getRenderState = () => ({tasks:[{id:1, status:'pending', subject:'fixture task'}], nextId:2});
+    const selectTodoCounts = () => ({completed:0, total:1}), selectHasActive = () => true,
+      selectShowTaskIds = () => false, formatOverlayTaskLine = task => task.subject,
+      selectOverlayLayout = state => ({visible:state.tasks, hiddenCompleted:0, truncatedTail:0});
+    function check(mode, limit) {
+      const getMaxWidgetLines = () => limit;
+      ${strip(files['todo-overlay.ts']).replace(/^import\s+[^;]+;/gm, '')}
+      let widget, redraw;
+      const view = {mode, isFollowingOutput:true, viewportTop:100,
+        requestRender(){ redraw = true; }, requestViewRender(){} };
+      const original = view.requestViewRender;
+      const overlay = new TodoOverlay();
+      overlay.setUICtx({setWidget(_, factory){ widget = factory?.(view, theme); }});
+      overlay.update();
+      function rendered(visible) {
+        const lines = widget ? widget.render(80) : [];
+        if (!Array.isArray(lines)) return false;
+        return visible ? lines.some(line => line.includes('fixture task')) : lines.length === 0;
+      }
+      const enabled = limit > 0, fullscreen = mode === 'fullscreen';
+      if (!rendered(enabled)) return false;
+      if (!fullscreen && view.requestViewRender !== original) return false;
+      for (const following of [false, true]) {
+        view.isFollowingOutput = following;
+        view.viewportTop = following ? 100 : 30;
+        redraw = false;
+        view.requestViewRender();
+        // Scroll-only frames reuse cached rows. Rendering by hand alone would mask a missing listener.
+        if (fullscreen && enabled && !redraw) return false;
+        if (!rendered(enabled && (!fullscreen || following))) return false;
+      }
+      overlay.dispose();
+      return !widget && view.requestViewRender === original;
+    }
+    return check('fullscreen', 12) && check('inline', 12) && check('fullscreen', 0);`);
 } else if (key === 'name') {
   probe('early-skill-name', () => `${events}
     const AbortController = class {signal = {aborted:false};}, crypto = {randomUUID:()=> 'id'};

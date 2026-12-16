@@ -20,7 +20,7 @@ function fixture(t, stub = true) {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const agent = join(cwd, 'agent'), repo = join(cwd, 'repo');
   const settings = join(agent, 'settings.json');
-  for (const path of ['sync.mjs', 'rpiv-sync.mjs', 'subagents-sync.mjs', 'loadout-sync.mjs', 'extensions', 'patches/footer.json']) {
+  for (const path of ['sync.mjs', 'rpiv-sync.mjs', 'subagents-sync.mjs', 'loadout-sync.mjs', 'extensions', 'patches/manifest.json', 'inventory.json', 'scripts/patches.mjs']) {
     cpSync(join(import.meta.dirname, path), join(repo, path), { recursive: true });
   }
   // Stand in for the four release digests only in the disposable copy.
@@ -44,6 +44,19 @@ function fixture(t, stub = true) {
   }
   return { agent, repo, cwd, settings, env, run, apply: key => run(true, '--apply', key), undo: key => run(true, '--rollback', key) };
 }
+
+test('rollback after upgrade requires the same native entry, not the old version', t => {
+  const { agent, settings, apply, undo, run } = fixture(t);
+  apply('goal');
+  const path = join(agent,'npm/node_modules/pi-goal-x/package.json');
+  const next = { ...json(path), version:'0.37.0' };
+  save(path, { ...next, pi:{ extensions:[] } });
+  run(false, '--rollback','goal');
+  save(path,next);
+  undo('goal');
+  assert.deepEqual(json(settings).packages, original);
+  run(false,'--apply','goal');
+});
 
 for (const first of ['goal', 'fusion']) test(`${first} first: preview, persistent pair, idempotence, independent rollback`, t => {
   const { settings, agent, run, apply, undo } = fixture(t);

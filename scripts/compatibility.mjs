@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { agent, guidance, inspect, legacy, names, validate, xdg } from '../rpiv-sync.mjs';
+import inventory from '../inventory.json' with { type:'json' };
 import { root } from './patches.mjs';
 
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -19,7 +20,6 @@ function json(path) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error();
   return value;
 }
-const inventory = json(join(root, 'inventory.json'));
 const modules = join(agent, 'npm/node_modules');
 const subagents = '@tintinweb/pi-subagents';
 const compactor = 'pi-codex-compaction';
@@ -96,6 +96,7 @@ function original(row, spec, entries) {
   }
   const hashes = files.map(file => hash(join(dir, file)));
   row.upstream = sha(hashes.join(''));
+  if (pkg.name === name && row.version === expected && !hashes.includes(null) && row.upstream !== pin) row.drift = true;
   const feature = name.startsWith('@juicesharp/') ? '上游 guidance' : '原包功能';
   if (hashes.includes(null) || row.upstream !== pin) row.issues.push(`${feature}源码指纹变化或缺失`);
   row.selection = sha(JSON.stringify(entries.map(({ source, item }) => [source, item.extensions, item.skills])));
@@ -214,16 +215,23 @@ function checkWrapper(row, spec, find) {
   const installed = join(agent, 'opt', dir);
   const files = readdirSync(expected);
   if (inspect(installed, true) && readdirSync(installed).some(file => !files.includes(file) && /\.[cm]?[jt]s$/.test(file))) {
+    row.drift = true;
     row.issues.push('包装目录存在额外代码副本');
   }
   row.files = {};
   for (const file of files) {
     const actual = hash(join(installed, file));
     row.files[file] = actual;
-    if (!actual || actual !== hash(join(expected, file))) row.issues.push(`${file} ${actual ? '副本指纹冲突' : '副本缺失'}`);
+    if (!actual || actual !== hash(join(expected, file))) {
+      row.drift = true;
+      row.issues.push(`${file} ${actual ? '副本指纹冲突' : '副本缺失'}`);
+    }
   }
   row.shared = hash(join(agent, 'opt/compaction.mjs'));
-  if (!row.shared || row.shared !== hash(join(root, 'extensions/compaction.mjs'))) row.issues.push('共享 compaction.mjs 缺失或缓存修复漂移');
+  if (!row.shared || row.shared !== hash(join(root, 'extensions/compaction.mjs'))) {
+    row.drift = true;
+    row.issues.push('共享 compaction.mjs 缺失或缓存修复漂移');
+  }
   if (!row.issues.length) row.summary += '，原包与副本指纹、共享压缩修复、过滤及顺序一致';
 }
 
@@ -231,7 +239,7 @@ export function compatibilitySnapshot(version) {
   const rows = {};
   function check(label, fn) {
     const row = rows[label] = { issues: [] };
-    try { fn(row); } catch { row.issues.push('配置或源码不可读、无效或不安全链接'); }
+    try { fn(row); } catch { row.drift = true; row.issues.push('配置或源码不可读、无效或不安全链接'); }
   }
   check('Pi', row => {
     row.version = version;

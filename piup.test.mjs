@@ -19,13 +19,15 @@ function fixture(t) {
   write('bin/pi', `#!/bin/sh
 set -e
 if [ "$1" = --version ]; then cat version; exit; fi
-echo "$@" > args
+echo "$@" >> args
+if [ "$SCENARIO" = interrupt ]; then mv npm/node_modules/pi-codex-compaction old; fi
 if [ -e replacement ]; then cp -R replacement/. npm/node_modules/; fi
 if [ -e next ]; then cp -R next/. .; fi
 if [ "$SCENARIO" = host ]; then echo 2.0 > version; fi
 if [ "$SCENARIO" = fail ]; then exit 9; fi
 `);
-  const run = (scenario = '', args = [], script = 'piup.mjs') => spawnSync(process.execPath, [join(root, script), ...args], {
+  const run = (scenario = '', args = [], script = 'piup.mjs') => spawnSync(process.execPath, [
+    ...(scenario === 'interrupt' ? ['--import', join(dir,'interrupt.mjs')] : []), join(root, script), ...args], {
     cwd:dir, encoding:'utf8', timeout:15000,
     env:{ PATH:join(dir,'bin') + ':' + process.env.PATH, PI_CODING_AGENT_DIR:dir, SCENARIO:scenario, HOME:dir, XDG_CONFIG_HOME:join(dir,'xdg'), TMPDIR:dir,
       PI_AI_FIXTURE:dir, PIUP_ORIGINALS:dir },
@@ -33,14 +35,60 @@ if [ "$SCENARIO" = fail ]; then exit 9; fi
   return {dir, write, run};
 }
 
-test('only piup without options calls pi update --all; failed updates never replay patches', t => {
+test('only piup without options updates user packages; failures enter recovery', t => {
   const {dir,run} = fixture(t);
   for (const flag of ['--all','--check','--extensions']) assert.equal(run('',[flag]).status, 1);
   assert(!existsSync(join(dir,'args')));
   assert.equal(run().status, 0);
-  assert.equal(read(join(dir,'args')).trim(), 'update --all');
+  assert.equal(read(join(dir,'args')).trim(), 'update --all --no-approve');
   assert.equal(run('fail').status, 9);
+  const resume = run();
+  assert.match(resume.stdout, /上次更新/);
+  assert.equal(read(join(dir,'args')).trim().split('\n').length, 2);
   assert.equal(run('host').status, 2);
+});
+
+test('unsafe package, broken journal and modified Git checkout stop before update', t => {
+  for (const file of ['npm/node_modules/pi-cc-extensions/package.json', '.junlin-piup.json', 'git/host/org/pkg/.git']) {
+    const fx = fixture(t);
+    fx.write(file, 'private');
+    const result = fx.run();
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert(!existsSync(join(fx.dir, 'args')));
+    assert.doesNotMatch(result.stdout + result.stderr, /private/);
+  }
+});
+
+test('a live owner or updater prevents a second launch', t => {
+  const fx = fixture(t);
+  fx.write('.junlin-piup.json.lock',String(process.pid));
+  assert.equal(fx.run().status,2);
+  assert.equal(read(join(fx.dir,'.junlin-piup.json.lock')),String(process.pid));
+  rmSync(join(fx.dir,'.junlin-piup.json.lock'));
+  fx.write('.junlin-piup.json',JSON.stringify({verified:{},pending:{version:'1.10.0',packages:{},updater:process.pid}}));
+  assert.equal(fx.run().status,2);
+  assert(!existsSync(join(fx.dir,'args')));
+});
+
+test('ignored Git files are protected before the official clean', t => {
+  const fx = fixture(t);
+  const cwd = join(fx.dir,'git/host/org/pkg');
+  fx.write('git/host/org/pkg/private.local','private');
+  execFileSync('git',['init','-q'],{cwd});
+  fx.write('git/host/org/pkg/.git/info/exclude','*.local');
+  for (const result of [audit(fx),fx.run()]) {
+    assert.equal(result.status,2);
+    assert.match(result.stderr,/git status --short --ignored/);
+    assert.doesNotMatch(result.stderr,/private/);
+  }
+  assert(!existsSync(join(fx.dir,'args')));
+});
+
+test('known wrapper with an edited local copy blocks the updater', t => {
+  const fx = loadout(t);
+  fx.write('opt/fusion/idle.mjs', 'private');
+  assert.equal(fx.run().status, 2);
+  assert(!existsSync(join(fx.dir, 'args')));
 });
 
 const audit = fx => fx.run('', [], 'audit.mjs');
@@ -229,6 +277,78 @@ echo '${JSON.stringify([meta])}'
 `);
   return {...fx,replacement,installed:()=>read(join(dir,base+entry)),patched:patched[entry]};
 }
+integration('unknown edits preempt the updater even if the replacement would be clean', t => {
+  const fx = upgrade(t,'todo',s=>s);
+  fx.write('npm/node_modules/@juicesharp/rpiv-todo/todo-overlay.ts',fx.patched + '// private');
+  const result = fx.run();
+  assert.equal(result.status,2);
+  assert(!existsSync(join(fx.dir,'args')));
+  assert.equal(fx.installed(),fx.patched + '// private');
+  assert.doesNotMatch(result.stdout + result.stderr,/private/);
+});
+
+integration('partial update retains opt-in, reconciles once, and remembers a verified version offline', t => {
+  const fx = upgrade(t,'todo',s=>s,{cached:false});
+  assert.equal(fx.run('fail').status,9);
+  assert.equal(fx.installed(),fx.replacement);
+  const state = join(fx.dir,'.junlin-piup.json');
+  assert.doesNotMatch(read(state),/class TodoOverlay|\.ts":\s*"import/);
+  assert.match(audit(fx).stdout,/上次更新/);
+  const recovered = fx.run();
+  assert.equal(recovered.status,0,recovered.stdout+recovered.stderr);
+  assert.equal(fx.installed(),fx.patched);
+  assert.equal(read(join(fx.dir,'args')).trim().split('\n').length,1);
+  assert.equal(audit(fx).status,0);
+  rmSync(join(fx.dir,'replacement'),{recursive:true});
+  assert.equal(fx.run().status,0);
+  assert.equal(fx.installed(),fx.patched);
+});
+
+for (const edited of [false,true]) integration(`interrupted multi-file restoration, later local edit=${edited}`, t => {
+  const fx = fixture(t);
+  const base = 'npm/node_modules/pi-codex-compaction/';
+  const files = source('compact');
+  const patched = trial('compact',files).files;
+  const manifest = JSON.stringify({name:specs.compact.package, version:specs.compact.version});
+  fx.write(base+'package.json',manifest);
+  fx.write('replacement/pi-codex-compaction/package.json',manifest);
+  for (const [path, data] of Object.entries(patched)) {
+    fx.write(base+path,data);
+    if (files[path] !== null) fx.write('replacement/pi-codex-compaction/'+path,files[path]);
+  }
+  fx.write('interrupt.mjs', `
+    import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.renameSync;
+    fs.renameSync = (src,dest) => {
+      rename(src,dest);
+      if (dest.endsWith('/src/codex-compaction.ts')) process.kill(process.pid, 'SIGKILL');
+    };
+    syncBuiltinESMExports();
+  `);
+  const first = fx.run('interrupt');
+  assert.equal(first.signal,'SIGKILL',first.stdout+first.stderr);
+  const helper = 'src/codex-compaction.ts';
+  assert.equal(read(join(fx.dir,base+helper)),patched[helper]);
+  if (edited) fx.write(base+helper,'local');
+  const resumed = fx.run();
+  assert.equal(resumed.status,edited ? 2 : 0,resumed.stdout+resumed.stderr);
+  assert.equal(read(join(fx.dir,'args')).trim().split('\n').length,1);
+  if (edited) {
+    assert.equal(read(join(fx.dir,base+helper)),'local');
+    assert.equal(read(join(fx.dir,base+'src/automatic-compaction.ts')),files['src/automatic-compaction.ts']);
+  } else for (const [path,data] of Object.entries(patched)) assert.equal(read(join(fx.dir,base+path)),data);
+});
+
+integration('a missing widget blocks restoration even when the diff applies', t => {
+  const fx = upgrade(t,'todo',s=>s.replace('if (!this.uiCtx) return;', 'if (!this.uiCtx || !this.uiCtx.widgetsEnabled) return;'));
+  const result = fx.run();
+  assert.equal(result.status,2);
+  assert.match(result.stdout,/试打后行为未通过.*scroll-hide/);
+  assert.match(result.stdout,/patches\/todo.patch/);
+  assert.equal(fx.installed(),fx.replacement);
+});
+
 integration('version-only update restores identical original and stays idempotent', t => {
   const fx=upgrade(t,'todo',s=>s);
   const result=fx.run();

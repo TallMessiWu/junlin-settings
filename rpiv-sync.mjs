@@ -4,6 +4,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
+import inventory from './inventory.json' with { type:'json' };
+
 const home = homedir();
 const expand = s => s === '~' || s.startsWith('~/') ? join(home, s.slice(1)) : s;
 export const agent = resolve(expand(process.env.PI_CODING_AGENT_DIR || join(home, '.pi/agent')));
@@ -76,9 +78,10 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
   if (!inspect(pkg)) throw Error(`未安装 @juicesharp/${name}，请先检查 Pi 安装根`);
   const manifest = parse(readFileSync(pkg, 'utf8'));
   const { version } = manifest;
-  if (manifest.name !== '@juicesharp/' + name || version !== '2.16.0') {
-    const found = text(version) && /^\d+\.\d+\.\d+$/.test(version) ? version : '未知版本';
-    throw Error(`${found} 包或版本需复核，仅支持 2.16.0`);
+  const expected = inventory.packages['npm:@juicesharp/' + name];
+  const valid = text(version) && /^\d+\.\d+\.\d+$/.test(version);
+  if (manifest.name !== '@juicesharp/' + name || !valid || (!rollback && version !== expected)) {
+    throw Error(`${valid ? version : '未知版本'} 包或版本需复核，仅支持 ${expected}`);
   }
   if (!inspect(join(dirname(pkg), 'index.ts'))) throw Error('插件入口缺失，请检查安装');
   const path = join(xdg, name, 'config.json');
@@ -103,7 +106,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
     if (record.key !== key || typeof record.created !== 'boolean' || typeof record.addedGuidance !== 'boolean' ||
         (record.created && !record.addedGuidance) || (record.addedGuidance && Object.keys(before).length) ||
         !fields.length || Object.keys(before).some(k => !Object.hasOwn(after, k)) ||
-        fields.some(k => !Object.hasOwn(wanted, k) || !isDeepStrictEqual(after[k], wanted[k]))) {
+        fields.some(k => !Object.hasOwn(wanted, k))) {
       throw Error('回退记录无效');
     }
     if (fields.some(k => !isDeepStrictEqual(current[k], after[k]))) throw Error('回退冲突：目标字段已修改');
