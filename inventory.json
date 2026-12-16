@@ -14,7 +14,6 @@
     "npm:pi-goal-x": "0.36.4",
     "npm:pi-cc-extensions": "1.0.27",
     "npm:@juicesharp/rpiv-todo": "2.16.0",
-    "npm:pi-antigravity-acp-provider": "0.1.26",
     "npm:pi-openai-long-context": "0.8.0",
     "npm:pi-codex-compaction": "0.3.1"
   },

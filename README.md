@@ -33,6 +33,7 @@ pi
 ```text
 这是新机器。请先找到或克隆 https://github.com/TallMessiWu/junlin-settings，
 阅读 README.md 和 PROMPT.md，检查 Pi、Node、插件、Skills 和已有配置。
+检查已安装的 Pi 和 Codex，把共享指令软链接列入初始化方案。
 先给我一份按需安装方案，等我确认再改。不要复制认证、强制降级或整份覆盖配置。
 默认模型希望用 openai-codex/gpt-6.3-astra，未登录时提醒我自己完成授权。
 优先配置 Codemode（非 only）、Long Context、CC Style 和适用的补丁。
@@ -51,6 +52,7 @@ git status -sb
 # 确认后继续
 git pull --ff-only origin main
 node check.mjs        # 对照插件和 Skills
+node instructions.mjs # 检查共享指令软链接
 node sync.mjs         # 只列出有差异的配置键
 node audit.mjs        # 只读检查补丁和上下文优化，退出码 2 表示需复核
 pi
@@ -61,7 +63,7 @@ pi
 ```text
 这是已有环境，请按 README.md 和 PROMPT.md 将仓库偏好同步到这台机器。
 先确认当前分支、工作区和远端版本。列出差异，区分缺失项、主动禁用的功能和工作机特例。
-我确认后只合并选中的键。保留项目覆盖、其他登录、私人插件和无关设置。
+检查 Pi 和 Codex 的共享指令软链接。我确认后只合并选中的键。保留项目覆盖、其他登录、私人插件和无关设置。
 新版 Pi 或插件如果已原生支持相关功能，请告诉我并跳过对应补丁。
 不要运行 piup、降级、卸载或推送。完成后报告已验证和仍需我检查的项目。
 ```
@@ -140,12 +142,18 @@ piup
 
 ## 在新机器和已有机器之间同步
 
-`inventory.json` 是参考清单，包含 16 个全局 Pi 包、一个本地扩展、19 个共享 Skills 和两个插件自带的 Skills。版本用于比较，不是让新机器全部锁版本。执行 `node check.mjs` 对照配置来源、标准安装路径和 Skill 文件是否存在，不会运行插件，也不会列出机器上其他包的私有地址。存在不等于已加载，最终还要用 `pi list` 和实际会话确认。
+`inventory.json` 是参考清单，包含 15 个全局 Pi 包、一个本地扩展、19 个共享 Skills 和两个插件自带的 Skills。版本用于比较，不是让新机器全部锁版本。执行 `node check.mjs` 对照配置来源、标准安装路径和 Skill 文件是否存在，不会运行插件，也不会列出机器上其他包的私有地址。存在不等于已加载，最终还要用 `pi list` 和实际会话确认。
 
 - 包按清单顺序选装，例如 `pi install npm:@juicesharp/rpiv-todo`。保留工作机特有的插件。两个 Git 来源是个人维护的原生项目，不是上游 fork。
 - `titlebar-spinner.ts` 来自对应版本 Pi 的 examples/extensions，可选择复制到用户扩展目录。项目级插件另列，`projectOnly` 指项目中单独声明的包，可能与全局重复。微信、记忆和项目过滤规则不要整套装到全局。
 - 共享 Skills 从列出的来源按需安装。已有插件提供的技能可链接到 `~/.agents/skills/<name>`，不要从旧电脑照抄软链接的绝对路径。Rex 用 `rex skill setup`；个人风格技能只记录名字，向我询问私有来源。插件自带的两个技能无需重复装。
-- `config/AGENTS.md` 只有我的 Rex 术语偏好。若需要，手动合并到用户指令文件，不要替换目标机器的已有指令。
+### 共享用户指令
+
+每台机器只维护自己的 `~/.agents/AGENTS.md`。新机器和已有机器都先运行 `node instructions.mjs`，按 PATH 检查已安装的 Pi 和 Codex。确认后运行 `node instructions.mjs --apply`，再预览一次；只选一个时两次都追加 `pi` 或 `codex`。
+
+- Pi 的 `~/.pi/agent/AGENTS.md` 和 Codex 的 `~/.codex/AGENTS.md` 指向共享文件，分别尊重 `PI_CODING_AGENT_DIR` 和 `CODEX_HOME`。不修改项目指令。其他工具先核实入口，不猜路径。
+- 共享文件缺失时才用 `config/AGENTS.md` 初始化。已有独立文件、错误或失效链接时先停下，在本机比较、备份并确认合并方式，不直接替换。不要把私人指令写回仓库。
+- 回退时只删除本次创建且仍指向共享文件的链接，保留共享文件。新开会话核对指令是否生效。
 
 ## 自己操作
 
