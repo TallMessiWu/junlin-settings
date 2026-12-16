@@ -1,8 +1,3 @@
-请帮我把这台机器的 Pi 配成适合它用途的版本。这个目录是偏好清单，不是需要完整覆盖的镜像。已在仓库内启动 Pi 时用 `/skill:junlin-sync-settings`；其他 Agent 请先读 `.agents/skills/junlin-sync-settings/SKILL.md`，按同一流程执行。没有明确同步范围就先预览。
+请先确认目标是本机还是某个 WSL，再帮我按需配置 Pi。先列出已有项、建议和冲突，等我确认机器和模块后再改。不要升级、替我登录、读取认证文件、整份覆盖配置或发布到 GitHub。
 
-1. 先读同目录 README.md、inventory.json、sync.mjs 和 plugins.mjs，检查需要的配置。运行 `node check.mjs`、`node audit.mjs` 查看清单、现有补丁和上下文优化兼容状态（退出码 2 表示需复核）。不要运行 `piup` 或主动升级。确认目标是本机还是某个 WSL，检查 Pi 版本、agent 目录、全局与项目插件、主题、已有 Footer 和特殊工具策略。不要读取、打印或迁移认证文件。进入本目录运行 `node sync.mjs` 和 `node instructions.mjs`，只预览。新机和已有机器都检查 Pi、Codex 的共享指令；确认范围后按 README「共享用户指令」运行 `node instructions.mjs --apply`，再预览验证。遇到已有独立文件或错误链接先停下，不覆盖。
-2. 告诉我哪些已经一致、哪些建议装、哪些会冲突。一次问清这台机器的用途和我想同步的模块，等我确认再动手。允许只装部分插件，或保留本机某些配置。不要自动降级、卸载、修改其他电脑或发布到 GitHub。
-3. 按需用 `pi install <清单中的来源>` 安装缺少的插件，不要把项目包全局化。共享 Skills 按来源选装，私有项先问我，插件自带的不要重复安装。基准版本见 README。按我选择逐个执行 `node sync.mjs --apply 模块名`。如果只要部分键，直接精确合并，不要全量套用。保留现有 Provider、模型、其他插件和工具。默认模型选 `openai-codex/gpt-6.3-astra`（`model` 模块，不是 `openai` 路由）。先检查 Codex 登录和模型可用性，条件不满足则跳过并告知我。保留项目级模型例外和其他登录。Codemode 要默认可用而非 only；Long Context 要在支持的模型上默认启用，和隐藏 Footer 标记是两件事。不要为了查额度而自动登录；同账号、同 workspace 未确认就跳过 usage。
-4. `name`、`todo`、`compact` 分别通过 `node plugins.mjs --apply 模块名` 处理，CC Style 用 `node sync.mjs --apply footer`。三个维护 Skill 只放在本仓，不装到全局。询问是否按 README 将 `piup` 链接到 `~/.local/bin`，不覆盖已有命令。先看 `patches/`，检查 Pi 或插件当前版本是否已经解决了相应问题；有原生替代时先告诉我，别重复打补丁。只对兼容版本应用未包含的改动。若 `footer` 校验不通过，不要绕过哈希强行覆盖，说明差异并给出最小移植方案。外部插件颜色、Live → Average、Context 价档提醒都要保留，除非我明确不需要。
-5. 完整同步要包括 `agent workflow todo ask fusion goal` 六项。先用 `node sync.mjs agent workflow todo ask fusion goal` 预览，再按授权逐个应用。Todo guidance 和同名 UI 补丁分别处理。按 `fusion.md`、`goal.md` 核对原入口过滤、包装入口、共享压缩保护和 Codex 缓存修复，已有手动副本不得擅自覆盖。保留后台任务及权限，不在配置中重复加载扩展。
-6. 重跑预览、只读审计和 `node --test test.mjs *.test.mjs`，检查配置和插件加载。用模拟数据测缓存 0/79/80%、额度 20/50%、生成结束的 avg 和实际价档阈值前后，按 `context-acceptance.md` 做离线回放，不为测试启动付费请求。工具或扩展变化后提示我重启并新开会话，列出改动、跳过项与未验证项。不要把文件写入成功当成运行时验证。
+在本仓启动的 Pi 里用 `/skill:junlin-sync-settings`。其他 Agent 请直接阅读并执行仓库里的 [同步流程](.agents/skills/junlin-sync-settings/SKILL.md)。如果拿不到这份文件，先问我仓库在哪，不要猜着操作。

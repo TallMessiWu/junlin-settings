@@ -3,7 +3,6 @@
 官方 Gitmoji 规范（`https://gitmoji.dev/`）的本地快照，附加本仓自定义扩展 `:robot:`。
 
 - 提交过程中**不要**联网抓取 `gitmoji.dev`。
-- 始终使用**文本 code**（例如 `:sparkles:`）。**严禁**在 commit 信息中输出原始 Unicode emoji 字符，也**严禁**杜撰下表未列出的 code。
 
 ## 官方 Gitmoji Code
 

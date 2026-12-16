@@ -24,7 +24,7 @@ function regularFile(path) {
   return stat;
 }
 
-function object(text, path) {
+export function parseConfig(text, path) {
   let data;
   try { data = JSON.parse(text); } catch { throw Error(`无效 JSON：${path}`); }
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error(`需要 JSON 对象：${path}`);
@@ -33,7 +33,7 @@ function object(text, path) {
 
 function settings(path, { key, modes }) {
   const before = regularFile(path) ? readFileSync(path, 'utf8') : null;
-  const current = before === null ? {} : object(before, path);
+  const current = before === null ? {} : parseConfig(before, path);
   if (Object.hasOwn(current, key) && !modes.includes(current[key])) throw Error(`未知 ${key}：${path}`);
   return { before, current };
 }
@@ -42,7 +42,7 @@ function checkPlugin(root, rollback) {
   const dir = join(root, 'npm/node_modules', pkg);
   const manifest = join(dir, 'package.json');
   if (!regularFile(manifest)) throw Error(`未找到 ${pkg}，请先检查插件安装`);
-  const { name, version } = object(readFileSync(manifest, 'utf8'), manifest);
+  const { name, version } = parseConfig(readFileSync(manifest, 'utf8'), manifest);
   const valid = typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version);
   console.log(pkg, valid ? version : '未知版本');
   if (name !== pkg || !valid || (!rollback && version !== inventory.packages['npm:' + pkg])) {
@@ -58,7 +58,7 @@ function checkRead(root) {
   for (const dir of [root, join(process.cwd(), '.pi')]) {
     const path = join(dir, 'settings.json');
     if (!regularFile(path)) continue;
-    const { defaultTools: tools, codemode } = object(readFileSync(path, 'utf8'), path);
+    const { defaultTools: tools, codemode } = parseConfig(readFileSync(path, 'utf8'), path);
     if (codemode?.mode === 'only') throw Error(`无法确认直接 read 能力：${path}`);
     if (tools === undefined) continue;
     if (dir !== root) console.log('项目 defaultTools：', path);
@@ -119,7 +119,7 @@ function syncField({ path, before, current }, field, { write, confirm, rollback,
   if (rollback) {
     if (!saved) throw Error('没有本机回退记录');
     if (current[key] !== target) throw Error(`${key} 已修改，停止回退，请人工核对`);
-    const { previous, created } = object(readFileSync(backup, 'utf8'), backup);
+    const { previous, created } = parseConfig(readFileSync(backup, 'utf8'), backup);
     const valid = previous === null || (!created && previous !== target && modes.includes(previous));
     if (!valid || typeof created !== 'boolean') {
       throw Error('回退记录无效');

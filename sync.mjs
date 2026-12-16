@@ -5,13 +5,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { agent, syncRpiv } from './rpiv-sync.mjs';
-import { syncSubagents } from './subagents-sync.mjs';
+import { parseConfig, syncSubagents } from './subagents-sync.mjs';
 import { syncLoadout } from './loadout-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
 const read = path => readFileSync(path, 'utf8');
-const json = path => JSON.parse(read(path));
+const json = path => parseConfig(read(path), path);
 
 const modules = {
   model: ['settings.json', { defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra' }],
@@ -31,8 +31,7 @@ function plan(name) {
   const [file, defaults] = modules[name];
   const path = join(agent, file);
   const before = existsSync(path) ? read(path) : null;
-  const current = before === null ? {} : JSON.parse(before);
-  if (!current || Array.isArray(current) || typeof current !== 'object') throw Error('配置不是 JSON 对象');
+  const current = before === null ? {} : parseConfig(before, path);
   const wanted = defaults ?? json(join(root, 'config', file));
   if (name === 'codemode') {
     const tools = current.defaultTools ?? ['+codemode'];

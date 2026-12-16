@@ -57,6 +57,20 @@ test('inventory separates optional wrappers from private package sources and use
   assert.equal(read(settings), JSON.stringify(original));
 });
 
+test('invalid settings never echo private input or get overwritten', () => {
+  const broken = '{"packages":[private-X]}';
+  writeFileSync(settings, broken);
+  for (const args of [['check.mjs'], ['sync.mjs', 'model'], ['sync.mjs', '--apply', 'model']]) {
+    const result = spawnSync(process.execPath, args, {
+      cwd: new URL('.', import.meta.url), encoding: 'utf8', env: { HOME: agent, PI_CODING_AGENT_DIR: agent },
+    });
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-/);
+    assert.match(result.stderr, /无效 JSON.*settings\.json/);
+    assert.equal(read(settings), broken);
+  }
+});
+
 test('preview, merge and repeat without changing unrelated settings', () => {
   const original = { packages: ['local-tool'], defaultTools: ['+grep'], theme: 'work' };
   save(settings, original);

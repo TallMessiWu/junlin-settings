@@ -13,26 +13,4 @@ description: 审查本仓任务范围内的改动，按 Gitmoji 文本 code 和�
 
 ## 校验、编写并发布提交
 
-提交前用 `python3 scripts/check_text_conventions.py commit-msg --repo main ":sparkles: feat(pi): 支持按需同步插件"` 校验标题。使用 Gitmoji 文本 code，不使用 Unicode 表情。推送前检查没有凭据、绝对路径、私有配置和会话数据。需要用户授权才能推送，禁止擅自改写已发布历史。
-
-## 常用 Gitmoji Code
-
-| Code | 说明 |
-| :--- | :--- |
-| `:sparkles:` | 新功能 |
-| `:bug:` | 修 bug |
-| `:recycle:` | 重构 |
-| `:zap:` | 性能优化 |
-| `:memo:` | 文档 |
-| `:white_check_mark:` | 测试 |
-| `:wrench:` | 配置文件 |
-| `:hammer:` | 开发脚本 |
-| `:fire:` | 移除代码/文件 |
-| `:truck:` | 移动/重命名资源 |
-| `:twisted_rightwards_arrows:` | 合并分支 |
-| `:rewind:` | 回滚 |
-| `:construction:` | WIP |
-| `:package:` | 编译产物/依赖包 |
-| `:robot:` | （本仓扩展）Agent/自动化 |
-
-表外改动查 [references/gitmoji-table.md](references/gitmoji-table.md)。
+从[本地速查表](references/gitmoji-table.md)选 code，标题带 scope，例如 `:sparkles: feat(pi): 支持按需同步插件`。用 `python3 scripts/check_text_conventions.py commit-msg --repo main "标题"` 预检。推送前排查凭据、绝对路径、私有配置和会话数据。仅在用户授权后普通推送，不擅自改写历史。

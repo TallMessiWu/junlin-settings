@@ -51,11 +51,11 @@ test('only piup without options updates user packages; failures enter recovery',
 test('unsafe package, broken journal and modified Git checkout stop before update', t => {
   for (const file of ['npm/node_modules/pi-cc-extensions/package.json', '.junlin-piup.json', 'git/host/org/pkg/.git']) {
     const fx = fixture(t);
-    fx.write(file, 'private');
+    fx.write(file, 'secret-fx');
     const result = fx.run();
     assert.equal(result.status, 2, result.stdout + result.stderr);
     assert(!existsSync(join(fx.dir, 'args')));
-    assert.doesNotMatch(result.stdout + result.stderr, /private/);
+    assert.doesNotMatch(result.stdout + result.stderr, /secret-fx/);
   }
 });
 
@@ -73,13 +73,13 @@ test('a live owner or updater prevents a second launch', t => {
 test('ignored Git files are protected before the official clean', t => {
   const fx = fixture(t);
   const cwd = join(fx.dir,'git/host/org/pkg');
-  fx.write('git/host/org/pkg/private.local','private');
+  fx.write('git/host/org/pkg/hidden-fx.local','secret-fx');
   execFileSync('git',['init','-q'],{cwd});
   fx.write('git/host/org/pkg/.git/info/exclude','*.local');
   for (const result of [audit(fx),fx.run()]) {
     assert.equal(result.status,2);
     assert.match(result.stderr,/git status --short --ignored/);
-    assert.doesNotMatch(result.stderr,/private/);
+    assert.doesNotMatch(result.stdout + result.stderr, /hidden-fx|secret-fx/);
   }
   assert(!existsSync(join(fx.dir,'args')));
 });

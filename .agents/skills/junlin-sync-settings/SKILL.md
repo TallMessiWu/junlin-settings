@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # 从仓库同步到这台机器
 
-这是**仓库 → 目标机器**。从本文件所在目录解析 `../../..`，阅读仓库 `AGENTS.md`、`README.md` 和 `PROMPT.md`。不要把当前项目当成配置仓库。反向整理偏好用 `junlin-update-settings`；升级后的兼容性复核用 `junlin-check-patches`。同步不等于升级，不运行 `piup`、`pi update`，也不提交或推送。
+这是**仓库 → 目标机器**。从本文件所在目录解析 `../../..`，先读仓库 `AGENTS.md` 和 `README.md`，按所选模块核对 `inventory.json`、`sync.mjs` 和 `plugins.mjs`。不要把当前项目当成配置仓库。反向整理偏好用 `junlin-update-settings`；升级后的兼容性复核用 `junlin-check-patches`。同步不等于升级，不运行 `piup`、`pi update`，也不提交或推送。
 
 ## 先确认范围
 
@@ -21,13 +21,15 @@ disable-model-invocation: true
 ## 先预览，再逐项应用
 
 1. 在仓库运行 `pi --version`、`node -v`、`node check.mjs`、`node audit.mjs`、`node sync.mjs`。区分未选、缺依赖、已一致、版本漂移、未知本机修改和运行时未验证。审计退出码 2 需要人工复核。需要判断项目覆盖时，在目标项目用配置仓脚本的绝对路径再预览。不要把缺少未选插件当作整机失败。
-2. 对已授权安装的缺失插件，只用 `inventory.json` 的已核实来源及合适作用域；不要降级、卸载、替人登录或安装项目专属包到全局。其他登录和项目模型保持原样。`usage` 还需同账号同 workspace 确认。仅在要求时按 README 安装 `piup` 软链接，不覆盖已有命令。三个维护 Skill 都留在仓库。
-3. 等写配置的会话和后台任务结束，备份目标机器将改动的字段和文件，保留本机回退记录。运行 `node sync.mjs agent workflow todo ask fusion goal`，先处理原生配置，再分别处理两个扩展。对选中的兼容项逐个运行 `node sync.mjs --apply 模块名`，每次立即复查。冲突先停，不默认加 `--confirm` 或设置确认环境变量，不手工绕过安全检查。Todo 的 guidance 和 `node plugins.mjs --apply todo` 的 UI 补丁不是同一件事。
-4. 动态模块先读 `fusion.md`、`goal.md`、`context-acceptance.md`。检查原插件过滤、本地入口、共享 `compaction.mjs` 及相对压缩插件的顺序。不能重复加载原入口，不能丢失后台、授权和结果通道，也不能把禁用项重新启用。`manual` 不等于需要重装。接管只在明确授权、内容一致且拿得到可信的安装前备份时进行：提取单个原包条目到权限受限的临时 JSON 文件，使用 `--apply 模块名 --adopt-from FILE`，用后删临时文件。不要传整份配置或猜原值。遇共享文件更新冲突，说明先回退另一项、更新、再重装的影响，确认后才能操作。来源或版本不明保留原样。非兼容 Provider 不伪造能力。源码补丁另按 `../junlin-check-patches/SKILL.md` 逐项判断，不直接改安装目录。
+2. 只从 `inventory.json` 核实的来源按授权范围选装，不降级、卸载或把项目包全局化。共享 Skills 按 README 选装，私有来源先问，不重复装随包项。三个维护 Skill 留在仓库。仅按要求链接 `piup`，不覆盖已有命令。
+   - 只选部分键时精确合并，不套用整个模块。Codemode 不用 only；支持的模型默认启用 Long Context，与隐藏 Footer 标记分开。
+   - 保留其他登录和项目模型，不替人登录。切换默认模型前按 README 核实 Codex 登录和模型可用性，不满足就跳过并说明。`usage` 还需同账号同 workspace 确认。
+3. 等写配置的会话和后台任务结束，备份目标机器将改动的字段和文件，保留本机回退记录。完整同步先预览 `node sync.mjs agent workflow todo ask fusion goal`，部分同步只列选中项。先处理原生配置，再分别处理两个扩展。对选中的兼容项逐个运行 `node sync.mjs --apply 模块名`，每次立即复查。冲突先停，不默认加 `--confirm` 或设置确认环境变量，不手工绕过安全检查。Todo 的 guidance 和 `node plugins.mjs --apply todo` 的 UI 补丁不是同一件事。
+4. 动态模块先读 `fusion.md`、`goal.md`、`context-acceptance.md`。检查原插件过滤、本地入口、共享 `compaction.mjs` 及相对压缩插件的顺序。不能重复加载原入口，不能丢失后台、授权和结果通道，也不能把禁用项重新启用。`manual` 不等于需要重装。接管只在明确授权、内容一致且拿得到可信的安装前备份时进行：提取单个原包条目到权限受限的临时 JSON 文件，使用 `--apply 模块名 --adopt-from FILE`，用后删临时文件。不要传整份配置或猜原值。遇共享文件更新冲突，说明先回退另一项、更新、再重装的影响，确认后才能操作。来源或版本不明保留原样。非兼容 Provider 不伪造能力。源码补丁按 `../junlin-check-patches/SKILL.md` 先查原生替代，再逐项判断。校验不通过时给出最小移植方案，不绕过哈希或直接改安装目录。
 5. 回退只对我指定的模块执行 `node sync.mjs --rollback 模块名`，先确认存在可用回退记录，不能整份恢复过期设置。保留另一模块仍依赖的共享文件。如模块没有回退入口或本地内容已改，停止并说明差异。
 
 ## 验证和交付
 
-重跑所选模块预览和只读审计。在配置仓运行 `node --test test.mjs *.test.mjs`；按 README 补充可用的离线夹具。新开隔离 Pi 实例，确认 `activate_fusion`、`bg_result`、`get_goal`、`create_goal` 和普通后台工具可用，冷启动时完整工具未提前上架，命令无重复；已有目标、过滤和不兼容回退要分别解释。不为测试启动 Fusion 任务。只有另行明确授权才运行真实 API 对照；前缀回放不能替代服务端 `cacheRead`。
+重跑所选模块预览和只读审计。在配置仓运行 `node --test test.mjs *.test.mjs`；按 README 补充可用的离线夹具。涉及 Footer 时保留外部插件配色、Live → Average 和 Context 价档提醒，用模拟数据核对缓存 0/79/80%、额度 20/50%、生成结束的 avg 和实际分档前后。新开隔离 Pi 实例，确认 `activate_fusion`、`bg_result`、`get_goal`、`create_goal` 和普通后台工具可用，冷启动时完整工具未提前上架，命令无重复；已有目标、过滤和不兼容回退要分别解释。不为测试启动 Fusion 任务。只有另行明确授权才运行真实 API 对照；前缀回放不能替代服务端 `cacheRead`。
 
 逐项报告改动、跳过或阻塞原因、验证范围、本机备份和回退方法。改动扩展、工具描述或投影规则后重启 Pi 并开新会话，不在工作中的会话热切换。不要把“文件存在”说成“已加载”，也不要把“跳过”算作测试通过。
