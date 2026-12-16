@@ -77,10 +77,12 @@ export function probes(key, files) {
 function cachedOriginal(pkg) {
   const cwd = mkdtempSync(join(tmpdir(), 'piup-original-'));
   try {
-    const name = `${specs[pkg.key].package}@${pkg.version}`;
+    const packageName = specs[pkg.key].package;
+    const name = `${packageName}@${pkg.version}`;
     const opts = {cwd, encoding:'utf8', timeout:12000, stdio:['ignore','pipe','pipe']};
-    const [meta] = JSON.parse(execFileSync('npm', ['pack', name, '--offline', '--ignore-scripts', '--json'], opts));
-    if (meta.name !== specs[pkg.key].package || meta.version !== pkg.version || !meta.integrity) return null;
+    const packed = JSON.parse(execFileSync('npm', ['pack', name, '--offline', '--ignore-scripts', '--json'], opts));
+    const meta = Array.isArray(packed) ? packed[0] : packed[packageName];
+    if (meta?.name !== packageName || meta.version !== pkg.version || !meta.integrity) return null;
     return mapFiles(pkg.files, path => meta.files.some(f => f.path === path)
       ? execFileSync('tar', ['-xOf', meta.filename, `package/${path}`], opts) : null);
   } catch { return null; }

@@ -328,7 +328,7 @@ for (const key of Object.keys(specs)) {
   });
 }
 
-function upgrade(t, key, change, {active=true, version='9.9.9', cached=true} = {}) {
+function upgrade(t, key, change, {active=true, version='9.9.9', cached=true, npm12=false} = {}) {
   const fx = fixture(t);
   const {dir,write} = fx;
   const spec = specs[key];
@@ -350,7 +350,7 @@ function upgrade(t, key, change, {active=true, version='9.9.9', cached=true} = {
 set -e
 [ "$1" = pack ] && [ "$3" = --offline ] && [ "$4" = --ignore-scripts ] || exit 1
 cp "$HOME/clean.tgz" .
-echo '${JSON.stringify([meta])}'
+echo '${JSON.stringify(npm12 ? { [spec.package]: meta } : [meta])}'
 `);
   return {...fx,replacement,installed:()=>read(join(dir,base+entry)),patched:patched[entry]};
 }
@@ -433,8 +433,8 @@ integration('version-only update restores identical original and stays idempoten
   assert.equal(fx.installed(),fx.patched);
   assert.equal(fx.run('',[],'audit.mjs').status,0);
 });
-integration('compatible upstream edit is preserved through forward and reverse checks', t => {
-  const fx=upgrade(t,'todo',s=>'// unrelated change\n'+s);
+for (const npm12 of [false, true]) integration(`compatible upstream edit survives patch recovery, npm12=${npm12}`, t => {
+  const fx=upgrade(t,'todo',s=>'// unrelated change\n'+s,{npm12});
   const result=fx.run();
   assert.equal(result.status,0,result.stdout+result.stderr);
   assert.equal(fx.installed(),'// unrelated change\n'+fx.patched);
