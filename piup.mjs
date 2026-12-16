@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { prepare, report, root, snapshot } from './scripts/patches.mjs';
+import { prepare, report, snapshot } from './scripts/patches.mjs';
 import { compatibilitySnapshot, reportCompatibility } from './scripts/compatibility.mjs';
 import { acquire, checkGit, readState, running, saveState } from './scripts/update-state.mjs';
 
-const help = `请在 ${root} 运行 /skill:junlin-check-patches。`;
+const help = '请在 junlin-settings 仓库根目录运行 /skill:junlin-check-patches。';
 
 async function main() {
   const state = readState();

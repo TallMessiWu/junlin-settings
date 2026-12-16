@@ -84,6 +84,83 @@ test('ignored Git files are protected before the official clean', t => {
   assert(!existsSync(join(fx.dir,'args')));
 });
 
+function gitPlugin(t, { manifest = true, trackedLock = false } = {}) {
+  const fx = fixture(t);
+  const base = 'git/host/org/private-plugin/';
+  const cwd = join(fx.dir, base);
+  const write = (path, data = '{}') => fx.write(base + path, data);
+  const git = (...args) => execFileSync('git', args, { cwd, env: { PATH:process.env.PATH, HOME:fx.dir, GIT_CONFIG_NOSYSTEM:'1' } });
+  write('index.js');
+  if (manifest) write('package.json');
+  if (trackedLock) write('package-lock.json');
+  git('init', '-q');
+  git('add', '.');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'plugin');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return { fx, cwd, write, git };
+}
+
+for (const ignored of [false, true]) test(`Git plugin npm artifacts pass audit and update, ignored=${ignored}`, t => {
+  const { fx, cwd, write } = gitPlugin(t);
+  if (ignored) write('.git/info/exclude', '/node_modules/\n/package-lock.json\n');
+  write('node_modules/pkg/file\nname.js');
+  mkdirSync(join(cwd, 'node_modules/.bin'));
+  symlinkSync('../pkg/file\nname.js', join(cwd, 'node_modules/.bin/tool'));
+  write('package-lock.json');
+  const results = [audit(fx), fx.run()];
+  assert.deepEqual(results.map(r => r.status), [0, 0], results.map(r => r.stderr).join('\n'));
+  assert.equal(read(join(fx.dir, 'args')).trim(), 'update --all --no-approve');
+});
+
+test('Git plugin with only an untracked npm lock passes both checks', t => {
+  const { fx, write } = gitPlugin(t);
+  write('package-lock.json');
+  assert.deepEqual([audit(fx).status, fx.run().status], [0, 0]);
+});
+
+for (const [name, change, options] of [
+  ['modified tracked lock', ({ write }) => write('package-lock.json', 'secret-fx'), { trackedLock:true }],
+  ['deleted tracked lock', ({ cwd }) => rmSync(join(cwd, 'package-lock.json')), { trackedLock:true }],
+  ['staged lock', ({ git }) => git('add', 'package-lock.json')],
+  ['other untracked file', ({ write }) => write('private-fx\nnode_modules/file')],
+  ['other ignored file', ({ write }) => { write('.git/info/exclude', '*.local'); write('private-fx.local'); }],
+  ['nested lock', ({ write }) => write('sub/package-lock.json')],
+  ['lock without manifest', () => {}, { manifest:false }],
+  ['dependencies without manifest', ({ cwd, write }) => {
+    rmSync(join(cwd, 'package-lock.json'));
+    write('node_modules/pkg/index.js');
+  }, { manifest:false }],
+  ['unpublished commit', ({ git }) => git('update-ref', '-d', 'refs/remotes/origin/main')],
+  ['linked lock', ({ cwd }) => {
+    rmSync(join(cwd, 'package-lock.json'));
+    symlinkSync('index.js', join(cwd, 'package-lock.json'));
+  }],
+  ['linked dependencies', ({ cwd }) => symlinkSync('.git', join(cwd, 'node_modules'))],
+  ['ignored non-bin link', ({ cwd, write }) => {
+    write('.git/info/exclude', '/node_modules/');
+    write('node_modules/pkg/index.js');
+    symlinkSync('index.js', join(cwd, 'node_modules/pkg/private-fx'));
+  }],
+  ...['../../index.js', '../missing', 'absolute'].map(target => [`unsafe bin ${target}`, ({ cwd, write }) => {
+    write('.git/info/exclude', '/node_modules/');
+    mkdirSync(join(cwd, 'node_modules/.bin'), { recursive:true });
+    write('node_modules/pkg/index.js');
+    symlinkSync(target === 'absolute' ? join(cwd, 'node_modules/pkg/index.js') : target, join(cwd, 'node_modules/.bin/private-fx'));
+  }]),
+]) test(`Git plugin blocks ${name} before update`, t => {
+  const plugin = gitPlugin(t, options);
+  const { fx, write } = plugin;
+  if (!options?.trackedLock) write('package-lock.json');
+  change(plugin);
+  for (const result of [audit(fx), fx.run()]) {
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout + result.stderr, /private-plugin|private-fx|secret-fx|package-lock\.json/);
+    assert(!result.stderr.includes(fx.dir));
+    assert(!result.stderr.includes(root));
+  }
+  assert(!existsSync(join(fx.dir, 'args')));
+});
+
 test('known wrapper with an edited local copy blocks the updater', t => {
   const fx = loadout(t);
   fx.write('opt/fusion/idle.mjs', 'private');
