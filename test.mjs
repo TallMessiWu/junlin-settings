@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -71,6 +71,17 @@ test('invalid settings never echo private input or get overwritten', () => {
   }
 });
 
+test('refuse to replace a multiply linked settings file', t => {
+  const alias = join(agent, 'alias.json');
+  save(settings, { theme: 'local' });
+  linkSync(settings, alias);
+  t.after(() => rmSync(alias));
+  const result = run('--apply', 'model');
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /链接/);
+  assert.equal(read(settings), read(alias));
+});
+
 test('preview, merge and repeat without changing unrelated settings', () => {
   const original = { packages: ['local-tool'], defaultTools: ['+grep'], theme: 'work' };
   save(settings, original);
@@ -93,6 +104,18 @@ test('model changes only the default provider and model, not the thinking level 
     ...original, defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra',
   });
   assert.match(run('model').stdout, /已一致/);
+});
+
+test('--context is only a shortcut for the six explicit previews', () => {
+  save(settings, { packages: [], theme: 'local' });
+  const before = read(settings);
+  const expected = run('agent', 'workflow', 'todo', 'ask', 'fusion', 'goal');
+  const actual = run('--context');
+  for (const key of ['status', 'stdout', 'stderr']) assert.equal(actual[key], expected[key]);
+  for (const args of [['--apply', '--context'], ['--rollback', '--context'], ['--context', 'model']]) {
+    assert.equal(run(...args).status, 2);
+  }
+  assert.equal(read(settings), before);
 });
 
 test('refuse conflicts, bulk writes, unconfirmed usage and unknown footer edits', () => {

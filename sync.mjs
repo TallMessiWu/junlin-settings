@@ -1,11 +1,10 @@
-import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { syncPatch } from './scripts/patches.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { agent, syncRpiv } from './rpiv-sync.mjs';
-import { parseConfig, syncSubagents } from './subagents-sync.mjs';
+import { agent, inspect, parseConfig, replaceConfig, syncRpiv } from './rpiv-sync.mjs';
+import { syncSubagents } from './subagents-sync.mjs';
 import { syncLoadout } from './loadout-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -30,7 +29,7 @@ const modules = {
 function plan(name) {
   const [file, defaults] = modules[name];
   const path = join(agent, file);
-  const before = existsSync(path) ? read(path) : null;
+  const before = inspect(path) ? read(path) : null;
   const current = before === null ? {} : parseConfig(before, path);
   const wanted = defaults ?? json(join(root, 'config', file));
   if (name === 'codemode') {
@@ -44,33 +43,21 @@ function plan(name) {
   }
   const changes = Object.keys(wanted).filter(k => !isDeepStrictEqual(current[k], wanted[k]));
   if (!changes.length) return;
-  const after = JSON.stringify({ ...current, ...wanted }, null, 2) + '\n';
-  return { path, before, after, changes };
+  return { path, before, after: { ...current, ...wanted }, changes };
 }
 
-function apply({ path, before, after }) {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat && !stat.isFile()) throw Error('目标不是普通文件，请人工处理');
-  const tmp = path + '.' + randomUUID();
-  try {
-    if (after !== null) writeFileSync(tmp, after, { flag: 'wx', mode: stat?.mode ?? 0o600 });
-    if ((existsSync(path) ? read(path) : null) !== before) throw Error('配置已发生变化，请重新检查');
-    if (after === null) rmSync(path);
-    else renameSync(tmp, path);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
-}
-
-const args = process.argv.slice(2);
 const loadouts = ['fusion', 'goal'];
-const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow', 'todo', 'ask', ...loadouts].includes(args[1]);
+const contextModules = ['agent', 'workflow', 'todo', 'ask', ...loadouts];
+const argv = process.argv.slice(2);
+const args = argv.length === 1 && argv[0] === '--context' ? contextModules : argv;
+const rollback = args.length === 2 && args[0] === '--rollback' && contextModules.includes(args[1]);
 const adoptFrom = args.length === 4 && args[0] === '--apply' && loadouts.includes(args[1]) && args[2] === '--adopt-from' && args[3];
 const write = rollback || args[0] === '--apply';
 const confirm = write && args.length === 3 && ['agent', 'todo', 'ask'].includes(args[1]) && args[2] === '--confirm';
 const selected = confirm || adoptFrom ? [args[1]] : write ? args.slice(1) : args;
 if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x) && !loadouts.includes(x))) {
   console.error(`node sync.mjs [--apply] [${[...Object.keys(modules), ...loadouts].join('|')}]`);
+  console.error(`node sync.mjs --context  # 只读预览 ${contextModules.join(' ')}`);
   console.error('node sync.mjs --apply fusion|goal [--adopt-from FILE] | --rollback fusion|goal');
   console.error('node sync.mjs --apply agent|todo|ask [--confirm] | --rollback agent|workflow|todo|ask');
   process.exit(2);
@@ -91,7 +78,7 @@ for (const name of selected.length ? selected : Object.keys(modules)) {
       continue;
     }
     if (name === 'agent' || name === 'workflow') {
-      syncSubagents(agent, { name, write, confirm, rollback, apply });
+      syncSubagents(agent, { name, write, confirm, rollback });
       continue;
     }
     const change = plan(name);
@@ -101,7 +88,7 @@ for (const name of selected.length ? selected : Object.keys(modules)) {
       throw Error('需确认两个登录为同一账号和 workspace，见 README');
     }
     if (['style', 'theme'].includes(name) && !existsSync(join(cc, 'package.json'))) throw Error('未找到 CC Style');
-    apply(change);
+    replaceConfig(change.path, change.before, change.after);
     console.log('已更新', change.path);
   } catch (error) {
     console.error(name, error.message);

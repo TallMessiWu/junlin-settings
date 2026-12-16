@@ -45,10 +45,10 @@ export { names, guidance, xdg, legacy, inspect, validate };
 
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const text = x => typeof x === 'string' && x.length > 0;
-function parse(raw) {
+export function parseConfig(raw, path) {
   let data;
-  try { data = JSON.parse(raw); } catch { throw Error('JSON 损坏'); }
-  if (!object(data)) throw Error('需要 JSON 对象');
+  try { data = JSON.parse(raw); } catch { throw Error(`无效 JSON：${path}`); }
+  if (!object(data)) throw Error(`需要 JSON 对象：${path}`);
   return data;
 }
 
@@ -59,13 +59,14 @@ function validate(g) {
   }
 }
 
-function replace(path, original, next, mode) {
+export function replaceConfig(path, original, next) {
+  const mode = (inspect(path)?.mode ?? 0o600) & 0o777;
   const tmp = path + '.' + randomUUID();
   try {
-    if (next) writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { flag: 'wx', mode });
+    if (next !== null) writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { flag: 'wx', mode });
     const latest = inspect(path) ? readFileSync(path, 'utf8') : null;
     if (latest !== original) throw Error('配置已变化，请重新检查');
-    if (next) renameSync(tmp, path);
+    if (next !== null) renameSync(tmp, path);
     else rmSync(path);
   } finally {
     rmSync(tmp, { force: true });
@@ -76,7 +77,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
   const name = names[key];
   const pkg = join(agent, 'npm/node_modules/@juicesharp', name, 'package.json');
   if (!inspect(pkg)) throw Error(`未安装 @juicesharp/${name}，请先检查 Pi 安装根`);
-  const manifest = parse(readFileSync(pkg, 'utf8'));
+  const manifest = parseConfig(readFileSync(pkg, 'utf8'), pkg);
   const { version } = manifest;
   const expected = inventory.packages['npm:@juicesharp/' + name];
   const valid = text(version) && /^\d+\.\d+\.\d+$/.test(version);
@@ -90,7 +91,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
     throw Error('正在使用旧 ~/.config 配置，请先人工迁移，避免遮蔽');
   }
   const original = stat ? readFileSync(path, 'utf8') : null;
-  const config = stat ? parse(original) : {};
+  const config = stat ? parseConfig(original, path) : {};
   const current = Object.hasOwn(config, 'guidance') ? config.guidance : {};
   validate(current);
   const wanted = guidance[key];
@@ -98,7 +99,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
   const saved = inspect(backup);
   if (rollback) {
     if (!saved) throw Error('没有本机回退记录');
-    const record = parse(readFileSync(backup, 'utf8'));
+    const record = parseConfig(readFileSync(backup, 'utf8'), backup);
     const { before, after } = record;
     validate(before);
     validate(after);
@@ -114,7 +115,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
     Object.assign(current, before);
     if (record.addedGuidance && !Object.keys(current).length) delete config.guidance;
     const remove = record.created && !Object.keys(config).length;
-    replace(path, original, remove ? null : config, stat.mode & 0o777);
+    replaceConfig(path, original, remove ? null : config);
     rmSync(backup);
     console.log(key, '已回退', path);
     return;
@@ -137,7 +138,7 @@ export function syncRpiv(key, { apply, rollback, confirm = false }) {
   try {
     try { writeFileSync(fd, JSON.stringify(record)); } finally { closeSync(fd); }
     config.guidance = { ...current, ...wanted };
-    replace(path, original, config, stat ? stat.mode & 0o777 : 0o600);
+    replaceConfig(path, original, config);
   } catch (error) {
     rmSync(backup, { force: true });
     throw error;

@@ -1,7 +1,8 @@
-import { closeSync, lstatSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
+import { inspect as regularFile, parseConfig, replaceConfig } from './rpiv-sync.mjs';
 import inventory from './inventory.json' with { type:'json' };
 
 const pkg = '@tintinweb/pi-subagents';
@@ -14,22 +15,6 @@ const workflow = {
   key: 'workflowToolExposure', target: 'skill', fallback: 'inline',
   modes: ['inline', 'skill', 'deferred'], backup: '.workflow-skill.rollback.json',
 };
-
-function regularFile(path) {
-  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
-    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink()) throw Error(`拒绝目录链接：${dir}`);
-  }
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error(`拒绝链接或特殊文件：${path}`);
-  return stat;
-}
-
-export function parseConfig(text, path) {
-  let data;
-  try { data = JSON.parse(text); } catch { throw Error(`无效 JSON：${path}`); }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error(`需要 JSON 对象：${path}`);
-  return data;
-}
 
 function settings(path, { key, modes }) {
   const before = regularFile(path) ? readFileSync(path, 'utf8') : null;
@@ -112,7 +97,7 @@ export function syncSubagents(root, options) {
   syncField({ path, before, current }, field, options);
 }
 
-function syncField({ path, before, current }, field, { write, confirm, rollback, apply }) {
+function syncField({ path, before, current }, field, { write, confirm, rollback }) {
   const { key, target, fallback, modes } = field;
   const backup = join(dirname(path), field.backup);
   const saved = regularFile(backup);
@@ -126,8 +111,7 @@ function syncField({ path, before, current }, field, { write, confirm, rollback,
     }
     if (previous === null) delete current[key];
     else current[key] = previous;
-    const after = created && !Object.keys(current).length ? null : serialize(current);
-    apply({ path, before, after });
+    replaceConfig(path, before, created && !Object.keys(current).length ? null : current);
     rmSync(backup);
     return console.log('已回退', path, key);
   }
@@ -140,7 +124,6 @@ function syncField({ path, before, current }, field, { write, confirm, rollback,
     console.log(message);
   }
   if (!write) return;
-  const after = serialize({ ...current, [key]: target });
   const fd = openSync(backup, 'wx', 0o600);
   try {
     try {
@@ -148,7 +131,7 @@ function syncField({ path, before, current }, field, { write, confirm, rollback,
     } finally {
       closeSync(fd);
     }
-    apply({ path, before, after });
+    replaceConfig(path, before, { ...current, [key]: target });
   } catch (error) {
     rmSync(backup, { force: true });
     throw error;

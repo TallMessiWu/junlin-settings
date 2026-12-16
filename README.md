@@ -137,7 +137,7 @@ piup
 
 ## 自己操作
 
-需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。`PI_CODING_AGENT_DIR` 中的字面量 `~/` 按当前用户主目录展开。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask fusion goal`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
+需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。`PI_CODING_AGENT_DIR` 中的字面量 `~/` 按当前用户主目录展开。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。`node sync.mjs --context` 只读预览下表前六项（含两个包装扩展），见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
 
 ```sh
 node sync.mjs model                 # 预览默认 Provider 和模型
@@ -273,12 +273,14 @@ PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combi
 
 `maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。完整的升级对照用例还要求 `PIUP_ORIGINALS` 在原有四个基准包外包含对应版本的 `pi-goal-x`、`pi-background-tasks`、`@tintinweb/pi-subagents`、`@juicesharp/rpiv-ask-user-question` 和 `@juicesharp/rpiv-config`。`FUSION_PI_FIXTURE` 指向可信 Pi 1.10.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
 
-联合测试不联网。两个仓内扩展共用模拟宿主和合成插件工厂；默认跳过三项 Pi 序列化用例。指定夹具后，用真实 `prepareResponsesPrompt` 检查有序 `input` 和工具表，覆盖 26 轮不激活、12 轮后两种激活顺序、重复使用、完成、空闲压缩和重新激活。早期指令被改写时对照必须失败。
+[联合回归](combined.test.mjs) 不联网。指定 Pi 夹具后才检查真实序列化，覆盖两种激活顺序、复用、空闲压缩和重新激活；[回放规则和负对照](context-acceptance.md) 见验收说明。
 
 **压缩时仍检查空闲，但只允许已确认无适配器的 Pi 原生压缩回收工具。** 两个模块都核对 `session_compact`、分支检查点和 `pi.getCommands()`。发现 `server-compaction` 命令就保留已激活工具，即使本次是原生压缩或服务端压缩开关关闭。扩展检查点（含自动和 standalone）、命令查询失败或来源不明也保留。撤权和任务禁用始终优先。
 
-双夹具回归模拟检查点折叠旧工具表，用真实 `prepareResponsesPrompt` 和 `hybridTools` 检查序列化 JSON。负对照隐藏适配器后空闲回收，8 个请求中 Goal 和 Fusion 重新激活各改写一次顶层工具表，**这种路径不能推广**。正例注册命令后保留工具，两轮重复使用两个扩展，压缩后 28 个请求的完整请求头不变、`input` 按原顺序追加。缺任一夹具即跳过。未执行插件的鉴权、检查点回放和后续传输钩子。
+双夹具回归用真实 `prepareResponsesPrompt` 和 `hybridTools` 检查模拟检查点。隐藏适配器后，8 个请求中 Goal 和 Fusion 重新激活各改写一次工具表，**不能推广**。注册命令后保留工具，压缩后 28 个请求的固定头不变、输入按序追加。缺任一夹具即跳过。未执行插件鉴权、检查点回放和后续传输钩子。
 
 **不是服务端缓存证明。** 消息投影、缓存键和压缩后的新历史由测试构造，不代表真实插件、Pi 完整会话、线上检查点、最终网络请求或模型选择。压缩前后不比较；`cacheRead`、额外耗时和实际节省均未验证。按[配对实测方法](context-acceptance.md)另行授权验证前不推广；前缀重写或工具不可达时退回原生曝光。
+
+## 离线验证与提交
 
 本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs *.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。

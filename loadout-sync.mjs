@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { isDeepStrictEqual as equal } from 'node:util';
+import { inspect as stat } from './rpiv-sync.mjs';
 import { pinnedVersion } from './extensions/fusion/pin.mjs';
 
 import inventory from './inventory.json' with { type:'json' };
@@ -27,15 +28,6 @@ const serialize = value => JSON.stringify(value, null, 2) + '\n';
 const object = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 function check(ok, message) { if (!ok) throw Error(message); }
 
-function stat(path, directory = false) {
-  for (let dir = dirname(path); dir !== dirname(dir); dir = dirname(dir)) {
-    const parent = lstatSync(dir, { throwIfNoEntry: false });
-    check(!parent || parent.isDirectory(), `拒绝链接或异常目录：${dir}`);
-  }
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  if (info) check(directory ? info.isDirectory() : info.isFile() && info.nlink === 1, `拒绝链接或异常类型：${path}`);
-  return info;
-}
 function read(path) {
   check(stat(path), `缺少文件：${path}`);
   const bytes = readFileSync(path), text = bytes.toString('utf8');

@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { agent } from './rpiv-sync.mjs';
-import { parseConfig } from './subagents-sync.mjs';
+import { agent, parseConfig } from './rpiv-sync.mjs';
 import baseline from './inventory.json' with { type: 'json' };
 
 const read = path => parseConfig(readFileSync(path, 'utf8'), path);

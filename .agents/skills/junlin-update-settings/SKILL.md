@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # 从本机维护配置仓
 
-从当前 SKILL.md 所在目录解析 `../../..`，找到 junlin-settings。先看仓库 AGENTS.md、README.md 和 `git status --short --branch`，在该仓库工作，不在用户当前项目里写文件。若找不到仓库，先询问路径。尊重 `PI_CODING_AGENT_DIR`。
+从当前 SKILL.md 所在目录解析 `../../..`，找到 junlin-settings。先看仓库 AGENTS.md、`git status --short --branch` 和 README.md 中对应模块，在该仓库工作，不在用户当前项目里写文件。若找不到仓库，先询问路径。尊重 `PI_CODING_AGENT_DIR`。
 
 默认方向是**本机 → 仓库**，不要把仓库基线反向覆盖本机。参数是用户意图；无参数只盘点并建议。`/skill:junlin-update-settings` 不等于授权安装、卸载、改其他机器、提交或推送。
 
