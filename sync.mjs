@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { agent, syncRpiv } from './rpiv-sync.mjs';
 import { syncSubagents } from './subagents-sync.mjs';
+import { syncLoadout } from './loadout-sync.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
@@ -93,18 +94,25 @@ function apply({ path, before, after }) {
 }
 
 const args = process.argv.slice(2);
-const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow', 'todo', 'ask'].includes(args[1]);
+const loadouts = ['fusion', 'goal'];
+const rollback = args.length === 2 && args[0] === '--rollback' && ['agent', 'workflow', 'todo', 'ask', ...loadouts].includes(args[1]);
+const adoptFrom = args.length === 4 && args[0] === '--apply' && loadouts.includes(args[1]) && args[2] === '--adopt-from' && args[3];
 const write = rollback || args[0] === '--apply';
 const confirm = write && args.length === 3 && ['agent', 'todo', 'ask'].includes(args[1]) && args[2] === '--confirm';
-const selected = confirm ? [args[1]] : write ? args.slice(1) : args;
-if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x))) {
-  console.error(`node sync.mjs [--apply] [${Object.keys(modules).join('|')}]`);
+const selected = confirm || adoptFrom ? [args[1]] : write ? args.slice(1) : args;
+if ((write && selected.length !== 1) || selected.some(x => !Object.hasOwn(modules, x) && !loadouts.includes(x))) {
+  console.error(`node sync.mjs [--apply] [${[...Object.keys(modules), ...loadouts].join('|')}]`);
+  console.error('node sync.mjs --apply fusion|goal [--adopt-from FILE] | --rollback fusion|goal');
   console.error('node sync.mjs --apply agent|todo|ask [--confirm] | --rollback agent|workflow|todo|ask');
   process.exit(2);
 }
 console.log(write ? '写入单个模块：' : '只读预览：', agent);
 for (const name of selected.length ? selected : Object.keys(modules)) {
   try {
+    if (loadouts.includes(name)) {
+      syncLoadout(agent, name, { write, rollback, adoptFrom });
+      continue;
+    }
     if (name === 'todo' || name === 'ask') {
       syncRpiv(name, { apply: write && !rollback, rollback, confirm });
       continue;
