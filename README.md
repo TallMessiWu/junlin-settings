@@ -11,7 +11,7 @@
 | 已有机器同步最新设置 | [先拉取再检查差异](#已有机器) |
 | 本机装了新插件，想记回仓库 | 在仓库里的 Pi 输入 `/skill:junlin-update-settings` |
 | 更新 Pi 和插件 | 在任意目录的终端运行 `piup` |
-| 查看补丁状态，不升级 | 在仓库根目录运行 `node audit.mjs` |
+| 查看补丁、精简配置和扩展兼容性，不升级 | 在仓库根目录运行 `node audit.mjs` |
 | 升级后提示人工复核 | 在仓库里的 Pi 输入 `/skill:junlin-check-patches` |
 
 **三个方向别混淆：** `git pull` 只更新仓库文件，`node sync.mjs --apply 模块名` 才改这台机器的 Pi 设置，`piup` 更新的是 Pi 和插件。默认模型为 **`openai-codex/gpt-6.3-astra`**，不是同名的 `openai` 路由。项目已有的特殊配置优先保留。
@@ -36,7 +36,8 @@ pi
 先给我一份按需安装方案，等我确认再改。不要复制认证、强制降级或整份覆盖配置。
 默认模型希望用 openai-codex/gpt-6.3-astra，未登录时提醒我自己完成授权。
 优先配置 Codemode（非 only）、Long Context、CC Style 和适用的补丁。
-安装用户级 piup，两个 junlin Skill 只保留在仓库。不要实际运行升级命令。
+完整同步也包括 Agent、Workflow、Todo、Ask、Fusion、Goal。兼容性不明时先跳过并说明。
+安装用户级 piup，三个 junlin Skill 只保留在仓库。不要实际运行升级命令。
 最后复核配置、补丁和加载情况，告诉我哪些需要 /reload 或新开会话。
 ```
 
@@ -51,7 +52,7 @@ git status -sb
 git pull --ff-only origin main
 node check.mjs        # 对照插件和 Skills
 node sync.mjs         # 只列出有差异的配置键
-node audit.mjs        # 只检查补丁，退出码 2 表示需复核
+node audit.mjs        # 只读检查补丁和上下文优化，退出码 2 表示需复核
 pi
 ```
 
@@ -79,17 +80,20 @@ node sync.mjs model
 
 看到 `model 已一致` 表示用户配置已写好。新开 Pi 会话验证；恢复旧会话可能继续用原模型，可用 `/model` 切换。不要为此退出另一个账号。单用 Codex 查询额度不需要额外启用 OpenAI 的 companion 选项。
 
-## 平时就用这两个手动 Skill
+## 三个手动维护 Skill
 
-两个 Skill 只放在本仓 `.agents/skills/`，不安装到全局。在本仓目录启动 Pi，确认信任本项目后调用；已在本仓打开的会话用 `/reload`。
+只放在本仓 `.agents/skills/`，不安装到全局。在本仓目录启动 Pi，确认信任本项目后调用；新拉取的 Skill 可以用 `/reload` 发现。换过扩展或工具声明后，重启 Pi 并开新会话。
 
 | 场景 | 在 Pi 里输入 |
 | --- | --- |
+| 仓库 → 本机，先看差异 | `/skill:junlin-sync-settings 只检查，不写入` |
+| 仓库 → 本机，含六项上下文优化 | `/skill:junlin-sync-settings 完整同步，保留本机账号和模型` |
+| 仓库 → 本机，只更新已有的两个包装扩展 | `/skill:junlin-sync-settings 只同步已启用的 Fusion 和 Goal` |
 | 刚升级 Pi 或插件，判断哪些补丁仍需要、哪些可以退休 | `/skill:junlin-check-patches` |
 | 新装了插件，想把选择记到仓库 | `/skill:junlin-update-settings 把刚装的插件列出来，先别改` |
 | 某个插件不好用 | `/skill:junlin-update-settings 我想停用某插件，看看哪些配置和补丁受影响` |
 
-第二个方向是**本机 → 仓库**。从仓库配置一台新机器仍然用 PROMPT.md。两个 Skill 都设了 `disable-model-invocation: true`，不进入默认的模型 Skill 清单；手动调用后才把指令放入对话。
+`junlin-update-settings` 是**本机 → 仓库**，不要拿它部署。没开 Pi 时可以把 [PROMPT.md](PROMPT.md) 交给其他 Agent。三个维护 Skill 都设了 `disable-model-invocation: true`，不进入默认的模型 Skill 清单；手动调用后才把指令放入对话。
 
 可以直接复制到 Pi 输入框（不是 shell），例如：
 
@@ -118,7 +122,7 @@ command -v piup
 piup
 ```
 
-只记一个命令。它先记录当前补丁，再运行 `pi update --all`，最后按包复核。不会替换 `pi`、修改 shell 配置、调用大模型或提交代码。普通 `pi update` 不会经过它。若只想检查，进仓库运行 `node audit.mjs`，不要运行 `piup`。
+只记一个命令。它先记录当前补丁和上下文优化状态，再运行 `pi update --all`，最后按包复核。它不会替你 `git pull`、重新部署自研扩展或覆盖 guidance。不会替换 `pi`、修改 shell 配置、调用大模型或提交代码。普通 `pi update` 不会经过它。若只想检查，进仓库运行 `node audit.mjs`，不要运行 `piup`。
 
 | 检查结果 | 怎么处理 |
 | --- | --- |
@@ -143,7 +147,7 @@ piup
 
 ## 自己操作
 
-需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。`PI_CODING_AGENT_DIR` 中的字面量 `~/` 按当前用户主目录展开。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
+需要 Node.js 和 Git。在这个目录下运行 `node sync.mjs` 只看差异，不改 Pi。默认目标是 `~/.pi/agent`，可用 `PI_CODING_AGENT_DIR` 指定。`PI_CODING_AGENT_DIR` 中的字面量 `~/` 按当前用户主目录展开。脚本不会安装插件。缺少插件时相应模块检查会报错，其他模块仍会列出。只看上下文精简可运行 `node sync.mjs agent workflow todo ask fusion goal`，见[阶段验收、用量对照和逐项回退](context-acceptance.md)。
 
 ```sh
 node sync.mjs model                 # 预览默认 Provider 和模型
@@ -153,7 +157,7 @@ node sync.mjs --apply style         # 只合并 CC Style 配置
 node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下文
 ```
 
-一次只写一个模块。除 Todo / Ask 按 guidance 子字段合并外，JSON 按顶层键合并，**同名键会替换，包含整个数组**。比如工作机有自己的 Footer 排列，可以不执行 `--apply style`，让 Agent 只合并你想要的键。脚本只支持标准 JSON，拒绝写入符号链接。先让 Pi 完成正在运行的任务，改完 `/reload`，必要时重启。
+一次只写一个模块。包装扩展只调整相关包条目，Todo / Ask 按 guidance 子字段合并，其他 JSON 按顶层键合并，**同名键会替换，包含整个数组**。比如工作机有自己的 Footer 排列，可以不执行 `--apply style`，让 Agent 只合并你想要的键。脚本只支持标准 JSON，拒绝写入符号链接。先让 Pi 完成正在运行的任务，改完 `/reload`，必要时重启。
 
 | 模块 | 内容 | 前提 |
 | --- | --- | --- |
@@ -161,6 +165,8 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | `workflow` | 只将 `subagents.json` 的 `workflowToolExposure` 设为 `skill` | 同上，另需包内 `workflow-authoring` 和 `read` |
 | `todo` | 仅精简 `guidance.promptGuidelines` | [RPIV 2.16.0，检查 XDG 根和数组冲突](rpiv-sync.md) |
 | `ask` | 精简 `guidance.description` 和 `guidance.promptGuidelines` | [RPIV 2.16.0](rpiv-sync.md) |
+| `fusion` | [首次激活再追加四项工具](fusion.md)，保留后台和结果入口 | Pi 1.10.0，pi-background-tasks 2.6.10 |
+| `goal` | [随草稿和目标状态加载](goal.md)，不要求先安装 Fusion | Pi 1.10.0，pi-goal-x 0.36.4 |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
 | `model` | 全局默认 `openai-codex/gpt-6.3-astra`，不改思考强度、项目覆盖或登录 | 先用 `pi auth check --provider openai-codex --no-refresh` 和 `pi --list-models gpt-6.3-astra` 核实 |
@@ -170,6 +176,25 @@ node sync.mjs --apply footer        # 可选：重放三个补丁，顺序见下
 | `usage` | 启用 Codex 辅助查询 ChatGPT 套餐额度 | `@narumitw/pi-usage`，用户确认两个登录为同一账号和 workspace 后才可运行 `CONFIRM_SAME_WORKSPACE=yes node sync.mjs --apply usage` |
 
 参考环境：Pi 1.10.0、CC Style 1.0.27、Pi Usage 0.71.3、OpenAI Long Context 0.8.0。不要为套补丁而降级。这里不存认证文件、聊天记录或整份 settings.json。
+
+### 包装扩展的部署与回退
+
+原生配置和扩展分开选。先在要使用的项目目录做预览，`SYNC` 是本仓 `sync.mjs` 的绝对路径。确认版本、作用域、是否有项目覆盖，等后台任务完成并领取结果，退出会写配置的 Pi。命令一次处理一个模块：
+
+```sh
+node "$SYNC" fusion goal         # 只看，两个都不启用
+node "$SYNC" --apply fusion      # 选择 Fusion
+node "$SYNC" --apply goal        # 另选 Goal
+node "$SYNC" fusion goal         # 再检查
+# 需要撤销某一项时才运行，例如：
+# node "$SYNC" --rollback goal
+```
+
+`node sync.mjs` 无参数时只预览原有配置项；两个扩展需点名。`install` 是待安装，`current` 是已受管且一致，`update` 表示受管副本可更新。`manual` 表示原先手工部署的副本内容一致，但脚本不知道改动前的包条目。保留现状无需操作。要接管时，从本机安装前的可信备份提取**单个原 npm 条目的 JSON 值**到权限受限的临时文件（不要传整份配置），核对后执行 `node "$SYNC" --apply fusion --adopt-from FILE` 或对应的 `goal` 命令。不能仅凭目前的过滤结果猜测原条目。版本、目录或配置有冲突时先核对，不要强行覆盖。
+
+每项受管部署在 Pi 根下有一份 `.<模块名>-loadout.rollback.json`，不要迁移或提交。`--rollback` 恢复接管前提供的原包条目或首次安装前的原包条目，保留共享文件，不是回到上一版扩展。回退也会校验宿主和原插件，计划升级时先检查。若两项均受管且共享文件有更新，先确认可回退一项，再更新另一项，最后重新安装前一项；期间不要启动 Pi。
+
+两个入口都由用户级 `packages` 持久加载，不再叠加 `-e`。原 npm 包仍负责执行，过滤的只是被包装的入口。`check.mjs` 列出已配置的包装入口，实际加载情况要重启 Pi 开新会话确认：每条命令只出现一次，`bg_result` 和 `activate_fusion` 可见，无目标时保留 `get_goal`、`create_goal`。不能把文件一致当成能命中服务端缓存。见[对照方法](context-acceptance.md)。
 
 ### Workflow 按需读取与回退
 
@@ -250,9 +275,13 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 node --test test.mjs piup.test.mjs context.test.mjs fusion.test.mjs goal.test.mjs combined.test.mjs
 # 可选：指向可信、本机已安装且依赖齐全的 @earendil-works/pi-ai 1.10.0 包根目录
 PI_AI_FIXTURE=/path/to/pi-ai node --test combined.test.mjs
+# 以下两个变量指向可信的解包目录。测试复制公开插件文件，用假 pi 命令和临时 HOME，不升级本机。
+GOAL_FIXTURE=/path/to/pi-goal-x FUSION_FIXTURE=/path/to/pi-background-tasks node --test maintenance.test.mjs
 # 同时提供可信的原版 pi-codex-compaction 0.3.1（位于 originals/pi-codex-compaction）
 PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combined.test.mjs
 ```
+
+`maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。`FUSION_PI_FIXTURE` 指向可信 Pi 1.10.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
 
 联合测试不联网。两个仓内扩展共用模拟宿主和合成插件工厂；默认跳过三项 Pi 序列化用例。指定夹具后，用真实 `prepareResponsesPrompt` 检查有序 `input` 和工具表，覆盖 26 轮不激活、12 轮后两种激活顺序、重复使用、完成、空闲压缩和重新激活。早期指令被改写时对照必须失败。
 
@@ -262,4 +291,4 @@ PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combi
 
 **不是服务端缓存证明。** 消息投影、缓存键和压缩后的新历史由测试构造，不代表真实插件、Pi 完整会话、线上检查点、最终网络请求或模型选择。压缩前后不比较；`cacheRead`、额外耗时和实际节省均未验证。按[配对实测方法](context-acceptance.md)另行授权验证前不推广；前缀重写或工具不可达时退回原生曝光。
 
-本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs piup.test.mjs agent.test.mjs rpiv-sync.test.mjs rpiv-tools.test.mjs context.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。
+本仓提交启用 Gitmoji 校验：`git config core.hooksPath .githooks`（需 Python 3）。验证：`node --test test.mjs *.test.mjs`。完整离线回归需提供四个参考 npm 包解包后的目录 `PIUP_ORIGINALS/<包名>`（含 scope）和 `CC_ORIGINAL`（原版 CC 的 footer.ts 路径）。未提供时相关用例会跳过。可在有本地缓存时运行 `sh scripts/test-offline.sh`；不下载包、不执行安装脚本，测试用假的 pi 命令模拟升级。

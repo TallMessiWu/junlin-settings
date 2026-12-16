@@ -111,7 +111,10 @@ test('refuse ambiguous scope, permissions, sources, order, host and package vers
     save(settings, { packages: original, ...data }); run(false, '--apply', 'goal');
   }
   save(settings, { packages: original });
-  const project = join(cwd, '.pi/settings.json'); save(project, { packages: [original[1]] });
+  const project = join(cwd, '.pi/settings.json');
+  save(project, { packages: [] });
+  assert.match(run(true, 'goal'), /install/);
+  save(project, { packages: [original[1]] });
   run(false, '--apply', 'goal'); rmSync(project);
   const shadow = join(cwd, '.pi/extensions/goal.ts'); save(shadow, ''); run(false, '--apply', 'goal'); rmSync(shadow);
   const manifest = join(agent, 'npm/node_modules/pi-goal-x/package.json'), pkg = json(manifest);

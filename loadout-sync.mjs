@@ -68,7 +68,8 @@ function checkScope(root, settings, spec) {
   const path = join(project, 'settings.json');
   if (stat(path)) {
     const local = parse(read(path), path);
-    check(object(local) && !['packages', 'extensions', 'defaultTools', 'codemode'].some(k => Object.hasOwn(local, k)), '项目覆盖，停止同步');
+    check(object(local) && (local.packages === undefined || equal(local.packages, [])) &&
+      !['extensions', 'defaultTools', 'codemode'].some(k => Object.hasOwn(local, k)), '项目覆盖，停止同步');
   }
   check(!stat(join(project, 'npm/node_modules', spec.name), true), '存在项目安装副本');
   for (const base of [root, project]) {

@@ -1,6 +1,6 @@
 # Fusion：单机按需加载（实验，默认关闭）
 
-只替换 `pi-background-tasks` 的后台入口，不改安装包，不接入默认同步。先完成[阶段一对照](context-acceptance.md)。下列步骤供用户在选定机器、可信项目手工执行；**尚无真实请求、选择率和服务端缓存证据，不推广**。
+只替换 `pi-background-tasks` 的后台入口，不改安装包。优先按 [README 的同步流程](README.md#包装扩展的部署与回退) 操作：`node sync.mjs fusion` 预览，确认后 `node sync.mjs --apply fusion`。持久化入口不需要另传 `-e`。已有手工部署时先确认注册方式，不要重复安装。部分 Codex 路由已做过[缓存对照](context-acceptance.md)，不代表本机已验证。
 
 ## 先预览，再决定是否启用
 
@@ -14,7 +14,7 @@ node "$REPO/extensions/fusion/preview.mjs" "$BG"
 - 检查个人和项目 `packages`、工具过滤、插件功能开关、额外 `-e`、项目可信状态及启动顺序。只在本来允许 Fusion 和 `bg_result` 的范围使用；不能把仅项目启用变成全局启用。不使用重写首条 system、折叠历史、改写声明或反复强制上架的其他扩展。无法独占、已有自定义 profile 或无法验证最终请求时不启用。
 - 只接管 `openai-responses` / `openai-codex-responses` 且模型 `compat.supportsMidConvoSystemMessages` 与 `compat.supportsAdditionalTools` 都明确为 `true` 的路由。不要为通过检查而强填能力。未知、不支持、已发现强制提示、抢先激活或注册不全时告警并保留原生获准工具；部分启用时不补齐缺项。新宿主恢复时，若标记为已打开但四项全空、入口和结果工具仍获准且可用，则保留入口供再次激活，不凭标记直接打开。运行中撤权、切树前撤权或宿主拒绝激活时停止动态激活并移除自有入口，不改同名外部工具。运行时不能证明后置扩展或代理没有改写请求。
 
-## 启用和回退
+## 旧版手工部署参考（不要与脚本混用）
 
 1. 等后台任务结束并领取结果，退出 Pi。仅在本机记下原包条目及启动参数。先确认 `$AGENT/opt/` 是普通目录或可新建，`$AGENT/opt/fusion/` 未占用。将同一提交的 `extensions/compaction.mjs` 复制到 `$AGENT/opt/compaction.mjs`（与 Goal 共用），再将 `extensions/fusion/` 整个目录复制到 `$AGENT/opt/fusion/`，使 `idle.mjs` 能导入 `../compaction.mjs`。共享文件已存在时仅复用逐字节相同的普通文件；遇到符号链接、内容不同或其他冲突就停止，不覆盖、不改配置。
 

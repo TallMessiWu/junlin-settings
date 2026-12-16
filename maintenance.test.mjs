@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Exercise the same symlink and three CLI entry points used on a second machine.
+const repo = dirname(fileURLToPath(import.meta.url));
+const fixtures = { 'pi-goal-x': process.env.GOAL_FIXTURE, 'pi-background-tasks': process.env.FUSION_FIXTURE };
+test('deploy both → audit → simulated piup from another directory → independent rollback',
+  { skip: !Object.values(fixtures).every(Boolean) && 'set GOAL_FIXTURE and FUSION_FIXTURE' }, t => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'junlin-machine-')));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const agent = join(home, 'agent');
+    const bin = join(home, 'bin');
+    mkdirSync(bin);
+    const env = { HOME: home, PATH: `${bin}:/usr/bin:/bin`, PI_CODING_AGENT_DIR: agent };
+    symlinkSync(process.execPath, join(bin, 'node'));
+    symlinkSync(join(repo, 'piup.mjs'), join(bin, 'piup'));
+    writeFileSync(join(bin, 'pi'), `#!/bin/sh
+case "$*" in
+  --version) echo 1.10.0;;
+  'update --all') echo update >> "$HOME/updates";;
+  *) exit 99;;
+esac\n`, { mode: 0o700 });
+    const run = (...args) => {
+      const result = spawnSync(args[0], args.slice(1), { cwd: home, encoding: 'utf8', timeout: 30000, env });
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    };
+    const sync = (...args) => run('node', join(repo, 'sync.mjs'), ...args);
+    for (const [name, dir] of Object.entries(fixtures)) {
+      const target = join(agent, 'npm/node_modules', name);
+      mkdirSync(target, { recursive: true });
+      for (const part of ['package.json', 'dist', 'extensions']) cpSync(join(dir, part), join(target, part), { recursive: true });
+    }
+    const settings = join(agent, 'settings.json');
+    const initial = { packages: ['npm:pi-background-tasks', 'npm:pi-goal-x'], theme: 'local' };
+    writeFileSync(settings, JSON.stringify(initial));
+    sync('--apply', 'fusion');
+    sync('--apply', 'goal');
+    const deployed = readFileSync(settings, 'utf8');
+    const packages = JSON.parse(deployed).packages;
+    assert.ok(packages.includes('./opt/fusion/entry.ts') && packages.includes('./opt/junlin-goal/index.ts'));
+    run('node', join(repo, 'audit.mjs'));
+    run('piup');
+    assert.equal(readFileSync(join(home, 'updates'), 'utf8'), 'update\n');
+    assert.equal(readFileSync(settings, 'utf8'), deployed);
+    sync('--rollback', 'fusion');
+    assert.ok(JSON.parse(readFileSync(settings)).packages.includes('./opt/junlin-goal/index.ts'));
+    run('node', join(repo, 'audit.mjs'));
+    sync('--rollback', 'goal');
+    assert.deepEqual(JSON.parse(readFileSync(settings)), initial);
+  });

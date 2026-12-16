@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const agent = mkdtempSync(join(tmpdir(), 'test-junlin-'));
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
@@ -24,6 +24,38 @@ function run(...args) {
   });
   return result;
 }
+
+test('Pi discovers all three maintenance commands without advertising them to the model',
+  { skip: !process.env.FUSION_PI_FIXTURE }, async () => {
+    const sdk = pathToFileURL(join(process.env.FUSION_PI_FIXTURE, 'dist/core/skills.js'));
+    const { loadSkillsFromDir, formatSkillsForPrompt } = await import(sdk);
+    const dir = fileURLToPath(new URL('./.agents/skills/', import.meta.url));
+    const { skills, diagnostics } = loadSkillsFromDir({ dir, source: 'project' });
+    assert.deepEqual(diagnostics, []);
+    const manual = skills.filter(s => s.name.startsWith('junlin-'));
+    assert.deepEqual(manual.map(s => s.name).sort(), [
+      'junlin-check-patches', 'junlin-sync-settings', 'junlin-update-settings',
+    ]);
+    assert.equal(formatSkillsForPrompt(manual), '');
+  });
+
+test('inventory separates optional wrappers from private package sources and uses the selected Pi root', () => {
+  const original = { packages: ['npm:pi-goal-x', { source: './opt/junlin-goal/index.ts' },
+    './opt/fusion/entry.ts', 'git:private-source'] };
+  save(settings, original);
+  const goal = join(agent, 'npm/node_modules/pi-goal-x');
+  mkdirSync(goal, { recursive: true });
+  save(join(goal, 'package.json'), { version: 'private-value' });
+  const result = spawnSync(process.execPath, [fileURLToPath(new URL('./check.mjs', import.meta.url))], {
+    encoding: 'utf8', env: { ...process.env, HOME: agent, PI_CODING_AGENT_DIR: '~' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /pi-goal-x 版本未知/);
+  assert.match(result.stdout, /包装入口（已配置）： goal, fusion/);
+  assert.match(result.stdout, /其他来源数（保留）： 1/);
+  assert.doesNotMatch(result.stdout + result.stderr, /private-/);
+  assert.equal(read(settings), JSON.stringify(original));
+});
 
 test('preview, merge and repeat without changing unrelated settings', () => {
   const original = { packages: ['local-tool'], defaultTools: ['+grep'], theme: 'work' };

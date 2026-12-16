@@ -12,4 +12,4 @@ while read -r name version; do
     mkdir -p "$dir"
     (cd "$work" && archive=$(npm pack "$name@$version" --offline --ignore-scripts --silent) && tar -xzf "$archive" -C "$dir" --strip-components=1)
 done < "$work/packages"
-node --test "$root/test.mjs" "$root/piup.test.mjs"
+node --test "$root/test.mjs" "$root"/*.test.mjs
