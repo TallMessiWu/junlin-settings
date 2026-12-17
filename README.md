@@ -134,7 +134,7 @@ piup
 每台机器只维护自己的 `~/.agents/AGENTS.md`。新机器和已有机器都先运行 `node instructions.mjs`，按 PATH 检查已安装的 Pi 和 Codex。确认后运行 `node instructions.mjs --apply`，再预览一次；只选一个时两次都追加 `pi` 或 `codex`。
 
 - Pi 的 `~/.pi/agent/AGENTS.md` 和 Codex 的 `~/.codex/AGENTS.md` 指向共享文件，分别尊重 `PI_CODING_AGENT_DIR` 和 `CODEX_HOME`。不修改项目指令。其他工具先核实入口，不猜路径。
-- 共享文件缺失时才用 `config/AGENTS.md` 初始化。已有独立文件、错误或失效链接时先停下，在本机比较、备份并确认合并方式，不直接替换。不要把私人指令写回仓库。
+- 共享文件缺失时才用空模板 `config/AGENTS.md` 初始化，不预设全局指令。已有独立文件、错误或失效链接时先停下，在本机比较、备份并确认合并方式，不直接替换。不要把私人指令写回仓库。
 - 回退时只删除本次创建且仍指向共享文件的链接，保留共享文件。新开会话核对指令是否生效。
 
 ## 自己操作

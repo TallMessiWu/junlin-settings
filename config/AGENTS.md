@@ -1,1 +1,0 @@
-- session、tab、pane 默认指 Rex。

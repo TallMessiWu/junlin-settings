@@ -21,7 +21,7 @@ test('预览不写入，按范围创建，保留共享指令', t => {
   assert.equal(run('--apply', 'pi').status, 0);
   assert.equal(realpathSync(pi), shared);
   assert.ok(!existsSync(codex));
-  assert.deepEqual(readFileSync(shared), readFileSync('config/AGENTS.md'));
+  assert.equal(readFileSync(shared, 'utf8'), '');
   writeFileSync(shared, 'existing');
   assert.equal(run('--apply').status, 0);
   assert.equal(realpathSync(codex), shared);
