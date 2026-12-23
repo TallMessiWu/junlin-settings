@@ -15,7 +15,7 @@ function fixture(t) {
     mkdirSync(dirname(join(dir, file)), {recursive:true});
     writeFileSync(join(dir, file), data, {mode:0o700});
   };
-  write('version', '1.10.0');
+  write('version', '1.11.0');
   write('bin/pi', `#!/bin/sh
 set -e
 if [ "$1" = --version ]; then cat version; exit; fi
@@ -65,7 +65,7 @@ test('a live owner or updater prevents a second launch', t => {
   assert.equal(fx.run().status,2);
   assert.equal(read(join(fx.dir,'.junlin-piup.json.lock')),String(process.pid));
   rmSync(join(fx.dir,'.junlin-piup.json.lock'));
-  fx.write('.junlin-piup.json',JSON.stringify({verified:{},pending:{version:'1.10.0',packages:{},updater:process.pid}}));
+  fx.write('.junlin-piup.json',JSON.stringify({verified:{},pending:{version:'1.11.0',packages:{},updater:process.pid}}));
   assert.equal(fx.run().status,2);
   assert(!existsSync(join(fx.dir,'args')));
 });
@@ -170,7 +170,7 @@ test('known wrapper with an edited local copy blocks the updater', t => {
 
 const audit = fx => fx.run('', [], 'audit.mjs');
 const packages = [
-  { source: 'npm:pi-background-tasks@2.6.10', extensions: ['dist/extensions/anthropic-attribution.js'] },
+  { source: 'npm:pi-background-tasks@2.8.0', extensions: ['dist/extensions/anthropic-attribution.js'] },
   './opt/fusion/entry.ts', { source: 'npm:pi-goal-x', extensions: [] }, './opt/junlin-goal/index.ts', 'npm:pi-codex-compaction',
 ];
 function loadout(t) {
@@ -180,7 +180,7 @@ function loadout(t) {
   }
   fx.write('settings.json', JSON.stringify({packages}));
   fx.write('npm/node_modules/pi-goal-x/package.json',JSON.stringify({
-    name:'pi-goal-x',version:'0.36.4',pi:{extensions:['extensions/goal.ts']},
+    name:'pi-goal-x',version:'0.39.4',pi:{extensions:['extensions/goal.ts']},
   }));
   fx.write('npm/node_modules/pi-goal-x/extensions/goal.ts', `throw Error('installed code must never run')`);
   return fx;
@@ -200,7 +200,7 @@ test('cold audit and intentional opt-outs are read-only and do not require optio
   assert.match(result.stdout, /deferred/);
   assert.doesNotMatch(result.stdout, /private|仓库合成前缀/);
   assert.equal(read(join(fx.dir,'subagents.json')), optOut);
-  fx.write('version','1.11.0');
+  fx.write('version','1.12.0');
   assert.equal(audit(fx).status, 2);
 });
 
@@ -239,10 +239,10 @@ test('XDG and legacy select only repository guidance fields; drift is reported w
 
 test('persistent order, version and original fingerprints are separate from isolated synthetic evidence', t => {
   const fx = loadout(t);
-  fx.write('replacement/pi-goal-x/package.json', JSON.stringify({name:'pi-goal-x',version:'0.37.0'}));
+  fx.write('replacement/pi-goal-x/package.json', JSON.stringify({name:'pi-goal-x',version:'0.39.5'}));
   const result = fx.run();
   assert.equal(result.status,2,result.stdout+result.stderr);
-  assert.match(result.stdout,/Goal.*0\.36\.4 → 0\.37\.0.*原包功能源码指纹/);
+  assert.match(result.stdout,/Goal.*0\.39\.4 → 0\.39\.5.*原包功能源码指纹/);
   assert.match(result.stdout,/仓库合成前缀.*通过.*非安装副本/);
   assert.doesNotMatch(result.stdout,/过滤冲突|顺序应为|副本缺失|副本指纹冲突|installed code/);
   assert.equal(read(join(fx.dir,'settings.json')),JSON.stringify({packages}));

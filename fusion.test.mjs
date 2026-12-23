@@ -11,7 +11,7 @@ import { installFusion } from './extensions/fusion/index.mjs';
 test('machine preview checks distribution without importing the plugin or writing settings', t => {
   const root = mkdtempSync(join(tmpdir(), 'offline-fusion-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'pi-background-tasks', version: '2.6.10' }));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'pi-background-tasks', version: '2.8.0' }));
   const preview = path => spawnSync(process.execPath, ['extensions/fusion/preview.mjs', path], { encoding: 'utf8' });
   const missing = preview(root);
   assert.notEqual(missing.status, 0);
@@ -19,6 +19,12 @@ test('machine preview checks distribution without importing the plugin or writin
   assert.ok(!missing.stdout.includes(root));
   assert.deepEqual(readdirSync(root), ['package.json']);
   if (process.env.FUSION_FIXTURE) assert.equal(preview(process.env.FUSION_FIXTURE).status, 0);
+});
+
+test('unverified Fusion versions delegate to the native factory without a startup warning', async () => {
+  const pi = {};
+  const native = await installFusion(pi, host => host, { piVersion: 'unknown', version: '2.8.0' });
+  assert.equal(native, pi);
 });
 
 test('Pi loads the real wrapper against a temporary native factory, not a user package',
@@ -29,13 +35,18 @@ test('Pi loads the real wrapper against a temporary native factory, not a user p
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'background-tasks.js'), `import { Type } from 'typebox';
       export default pi => pi.registerTool({ name: 'bg_run', parameters: Type.Object({}) });`);
+    const goal = join(root, 'npm/node_modules/pi-goal-x');
+    mkdirSync(join(goal, 'extensions'), { recursive: true });
+    writeFileSync(join(goal, 'package.json'), JSON.stringify({ name: 'pi-goal-x', version: '0.39.4' }));
+    writeFileSync(join(goal, 'extensions/goal.ts'), `export default pi => pi.registerCommand('goal', { handler() {} });`);
     const loader = resolve(process.env.FUSION_PI_FIXTURE, 'dist/core/extensions/loader.js');
     const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `
       import { loadExtensions } from ${JSON.stringify(loader)};
-      const { extensions, errors } = await loadExtensions(['extensions/fusion/entry.ts'], process.cwd());
-      if (errors.length || !extensions[0]?.tools.has('bg_run')) process.exitCode = 1;
-    `], { env: { PATH: process.env.PATH, HOME: root, PI_CODING_AGENT_DIR: root, JITI_FS_CACHE: 'false' } });
-    assert.equal(probe.status, 0);
+      const { extensions, errors } = await loadExtensions(['extensions/fusion/entry.ts', 'extensions/goal/index.ts'], process.cwd());
+      if (errors.length || !extensions[0]?.tools.has('bg_run') || !extensions[1]?.commands.has('goal') ||
+          extensions.some(ext => ext.handlers.get('session_start')?.length)) process.exitCode = 1;
+    `], { env: { PATH: process.env.PATH, HOME: root, PI_CODING_AGENT_DIR: root, PI_SUBAGENT_CHILD: '1', JITI_FS_CACHE: 'false' } });
+    assert.equal(probe.status, 0, probe.stderr.toString());
   });
 
 const names = ['fusion_reason', 'fusion_investigate', 'fusion_research', 'fusion_validate'];
@@ -85,7 +96,7 @@ async function host({ model = supported, restored, reason = 'startup', branch = 
       commandCtx.ui.notify('finished command');
     } });
     api.on('session_start', () => api.setActiveTools([...api.getActiveTools().filter(n => !names.includes(n)), ...names]));
-  }, { piVersion: '1.10.0', version: '2.6.10' });
+  }, { piVersion: '1.11.0', version: '2.8.0' });
   pi.setActiveTools(restored ?? [...Object.keys(tools).filter(n => tools[n].defaultActive !== false), ...early]);
   await emit('session_start', { reason });
   return { pi, ctx, call, emit, commands, notices, launches, tools, branch };

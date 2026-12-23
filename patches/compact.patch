@@ -72,7 +72,7 @@
    const [saved, ...suffix] = structuredClone(checkpoint.replay);
    if (preserveInline) return { ...payload, input: [
      ...prefix, saved, ...effortUpdates, ...suffix, ...payload.input.slice(start + serialized.length),
-@@ -260,18 +277,15 @@
+@@ -267,18 +284,15 @@
   * The dummy credential, throwing fetch and zero retries prohibit inference,
   * even if a future host accidentally continues past the payload callback.
   */
@@ -94,7 +94,7 @@
      // Not an API key. No real credential is resolved or sent by this dry run.
      apiKey: ctx.model.api === "openai-codex-responses" ? CODEX_PLACEHOLDER : "serialization-only",
      transport: "sse", // Keep even a missing payload callback behind the throwing fetch.
-@@ -280,16 +294,21 @@
+@@ -287,14 +301,19 @@
      maxRetries: 0,
      fetch: async () => { fetchAttempted = true; throw stop; },
      onPayload: (payload) => {
@@ -109,17 +109,15 @@
    }).result();
 -  return result.stopReason === "aborted" && !fetchAttempted && !ctx.signal?.aborted ? input : undefined;
 +  return result.stopReason === "aborted" && !fetchAttempted && !ctx.signal?.aborted ? captured : undefined;
- }
- 
++}
++
 +async function serializedAssistant(ctx: ExtensionContext, message: AssistantMessage): Promise<unknown[] | undefined> {
 +  const system = getCurrentSystemMessage(ctx.sessionManager.buildSessionProjection().messages);
 +  return (await serializedPayload(ctx, [...(system ? [system] : []), message]))?.input as unknown[] | undefined;
-+}
-+
+ }
+ 
  /** Public Pi hooks only. No provider replacement, synthetic model turn, or private registry access. */
- export function registerAutomaticCompaction(pi: ExtensionAPI): void {
-   pi.registerFlag("server-compaction", { type: "boolean", default: true,
-@@ -297,6 +316,8 @@
+@@ -304,6 +323,8 @@
    pi.registerFlag("server-compaction-threshold", { type: "string",
      description: "Server compaction threshold in tokens (>=1000; default: 60% of Pi's trigger)" });
    let override: { enabled: boolean; threshold?: number } | undefined;
@@ -128,7 +126,7 @@
    let inTurn = false;
    let compacting = false;
    let attempt: Attempt | undefined;
-@@ -308,6 +329,24 @@
+@@ -315,6 +336,24 @@
    const modelKey = (model: Model<any>) => JSON.stringify([model.provider, model.api, model.id, model.baseUrl]);
  
    const enabled = () => override?.enabled ?? pi.getFlag("server-compaction") === true;
@@ -153,7 +151,7 @@
    const reset = (_event: unknown, ctx: ExtensionContext) => {
      inTurn = false;
      compacting = false;
-@@ -318,25 +357,90 @@
+@@ -325,25 +364,90 @@
      retryEntry = undefined;
      retryNotified = false;
      override = undefined;
@@ -219,7 +217,7 @@
 +          ctx.sessionManager.getLeafId() !== leaf) throw new CompactionError("Session changed before compaction");
 +      const result = selected.provider === "openai-codex"
 +        ? await requestCodexCompaction(ctx, selected, auth, payload, signal)
-+        : await requestStandaloneCompaction(ctx, payload.input, signal);
++        : await requestStandaloneCompaction(selected, auth, payload.input, signal);
 +      signal.throwIfAborted();
 +      if (sessionId !== ctx.sessionManager.getSessionId() || leaf !== ctx.sessionManager.getLeafId() ||
 +          !supports(ctx.model) || modelKey(ctx.model) !== model || credential !== await identity(ctx, ctx.model) ||
@@ -250,7 +248,7 @@
      // Observation only. The serialized payload later filters hidden declarations.
      currentToolNames = getCurrentSystemMessage(event.messages)?.toolsAdded?.map(tool => tool.name);
    });
-@@ -347,23 +451,67 @@
+@@ -354,23 +458,67 @@
      ctx.model && warmingModel === modelKey(ctx.model) ? { action: "stop" } : undefined);
  
    pi.registerCommand("server-compaction", {
@@ -324,7 +322,7 @@
        if (ctx.hasUI) ctx.ui.notify(`Server compaction: ${enabled() ? "on" : "off"}${note}. Pi compaction remains the safety net.`, "info");
      },
    });
-@@ -372,6 +520,7 @@
+@@ -379,6 +527,7 @@
      if (inTurn && !compacting) warmingModel = undefined;
      const model = ctx.model;
      if (!supports(model) || !record(event.payload) || event.payload.model !== model.id) return;
@@ -332,7 +330,7 @@
      let payload = event.payload;
      if (payload.previous_response_id != null || payload.conversation != null) return;
      // Never splice a conventional checkpoint into a deadline-bearing history.
-@@ -382,14 +531,13 @@
+@@ -389,14 +538,13 @@
      const perModel = settings?.modelOverrides?.[`${model.provider}/${model.id}`];
      const reserve = perModel?.reserveTokens ?? settings?.reserveTokens ?? 16_384;
      const trigger = model.contextWindow - reserve;
@@ -351,7 +349,7 @@
      const credential = await identity(ctx, model);
      if (!credential || !ctx.model || modelKey(ctx.model) !== modelKey(model)) return;
      if (snapshot) payload = snapshot;
-@@ -397,14 +545,22 @@
+@@ -404,14 +552,22 @@
        payload = replay(payload, checkpoint, ctx, !!snapshot) ?? payload;
      }
      // Do not configure standalone summarization, cache warming, or foreign nested calls.
@@ -377,7 +375,7 @@
        context_management: [{ type: "compaction", compact_threshold: threshold }] };
 --- /dev/null
 +++ b/src/standalone-compaction.ts
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,123 @@
 +import { calculateCost, type Model, type Usage } from "@earendil-works/pi-ai";
 +import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 +
@@ -441,18 +439,17 @@
 +  return usage;
 +}
 +
++type Auth = Awaited<ReturnType<ExtensionContext["modelRegistry"]["getApiKeyAndHeaders"]>>;
++
 +/** One explicit request, with the current Pi-resolved credential in either auth
 + * mode. No backend endpoints, redirects, account switching, or paid retries. */
-+export async function requestStandaloneCompaction(ctx: ExtensionContext, input: unknown[], signal: AbortSignal): Promise<{
++export async function requestStandaloneCompaction(model: Model<any>, auth: Auth, input: unknown[], signal: AbortSignal): Promise<{
 +  output: Item[]; usage: Usage;
 +}> {
 +  signal.throwIfAborted();
-+  const model = ctx.model;
 +  if (!model || model.provider !== "openai" || model.api !== "openai-responses" || model.baseUrl !== ENDPOINT) {
 +    throw new CompactionError("Unsupported compaction route");
 +  }
-+  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
-+  signal.throwIfAborted();
 +  if (!auth.ok || !auth.apiKey || (auth.baseUrl !== undefined && auth.baseUrl !== ENDPOINT)) {
 +    throw new CompactionError("Current OpenAI credentials are unavailable");
 +  }

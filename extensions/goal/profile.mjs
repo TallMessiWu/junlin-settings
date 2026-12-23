@@ -78,7 +78,7 @@ export async function installGoal(pi, factory, source) {
       if (entry && entry.data?.version !== 1) fallback(ctx, '草稿格式未验证');
       drafting = entry?.data?.version === 1 && !entry.data.clearedAt;
     }
-    // 0.36.4 sets this on the scoped facade when its lazy engine loads.
+    // 0.39.4 sets this on the scoped facade when its lazy engine loads.
     // Read the same pool as its dashboard; never load the engine for a probe.
     const state = shell._goalCore?.state;
     const open = state?.openGoals?.();

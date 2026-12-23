@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 
 const bg = 'dist/extensions/background-tasks.js', attr = 'dist/extensions/anthropic-attribution.js';
 const fusion = './opt/fusion/entry.ts', goal = './opt/junlin-goal/index.ts';
-const original = [{ source: 'npm:pi-background-tasks@2.6.10', skills: [] }, 'npm:pi-goal-x', 'npm:pi-codex-compaction'];
+const original = [{ source: 'npm:pi-background-tasks@2.8.0', skills: [] }, 'npm:pi-goal-x', 'npm:pi-codex-compaction'];
 const read = path => readFileSync(path, 'utf8');
 const json = path => JSON.parse(read(path));
 function save(path, data) {
@@ -24,13 +24,13 @@ function fixture(t, stub = true) {
     cpSync(join(import.meta.dirname, path), join(repo, path), { recursive: true });
   }
   // Stand in for the four release digests only in the disposable copy.
-  if (stub) save(join(repo, 'extensions/fusion/pin.mjs'), `export function pinnedVersion() { return '2.6.10'; }`);
-  save(join(cwd, 'pi'), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 1.10.0\n');
+  if (stub) save(join(repo, 'extensions/fusion/pin.mjs'), `export function pinnedVersion() { return '2.8.0'; }`);
+  save(join(cwd, 'pi'), '#!/bin/sh\n[ "$1" = --version ] || exit 1\necho 1.11.0\n');
   chmodSync(join(cwd, 'pi'), 0o700);
   save(settings, { packages: original, defaultTools: ['+codemode'], theme: 'private' });
   for (const [name, version, entries, extra] of [
-    ['pi-background-tasks', '2.6.10', [bg, attr], ['extension', 'fusion-extension', 'delegate-extension'].map(x => `dist/src/${x}.js`)],
-    ['pi-goal-x', '0.36.4', ['extensions/goal.ts'], ['dist/shell.js']],
+    ['pi-background-tasks', '2.8.0', [bg, attr], ['extension', 'fusion-extension', 'delegate-extension'].map(x => `dist/src/${x}.js`)],
+    ['pi-goal-x', '0.39.4', ['extensions/goal.ts'], ['dist/shell.js']],
   ]) {
     const dir = join(agent, 'npm/node_modules', name);
     save(join(dir, 'package.json'), { name, version, pi: { extensions: entries.map(x => './' + x) } });
@@ -133,7 +133,7 @@ test('refuse ambiguous scope, permissions, sources, order, host and package vers
   const manifest = join(agent, 'npm/node_modules/pi-goal-x/package.json'), pkg = json(manifest);
   save(manifest, { ...pkg, pi: { extensions: ['./extensions/goal.ts', './unknown.ts'] } }); run(false, '--apply', 'goal');
   save(manifest, { ...pkg, version: 'next' }); run(false, '--apply', 'goal'); save(manifest, pkg);
-  save(join(cwd, 'pi'), '#!/bin/sh\necho 1.11.0\n'); run(false, '--apply', 'goal');
+  save(join(cwd, 'pi'), '#!/bin/sh\necho 1.12.0\n'); run(false, '--apply', 'goal');
   assert.ok(!existsSync(join(agent, 'opt')));
 });
 
@@ -164,7 +164,7 @@ test('Goal inspection reports the manual pair, never infers a string original or
     console.log(JSON.stringify(inspectLoadout(process.env.PI_CODING_AGENT_DIR, 'goal')));`;
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { env, cwd, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { state: 'manual', version: '0.36.4', source: original[1], extensions: [], wrapper: goal });
+  assert.deepEqual(JSON.parse(result.stdout), { state: 'manual', version: '0.39.4', source: original[1], extensions: [], wrapper: goal });
   const file = join(cwd, 'original.json'); save(file, JSON.stringify(original[1]));
   const entry = join(agent, goal); save(entry, 'manual edit');
   run(false, '--apply', 'goal', '--adopt-from', file);

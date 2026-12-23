@@ -43,14 +43,15 @@ const wrappers = {
     originalEntry: 'dist/extensions/background-tasks.js',
     files: [attribution, 'dist/extensions/background-tasks.js', 'dist/src/extension.js',
       'dist/src/fusion-extension.js', 'dist/src/delegate-extension.js'],
-    pin: '4d16ea8d2230e4c254fd7c876d3f1664326786de9ea43d33d49e94e1d476b4f0',
+    pin: '79f4adde321ee7b31594779d9bf2aaa67f0ce1507070ab9433f269630a5f755e',
   },
   Goal: {
     name: 'pi-goal-x', repo: 'goal', dir: 'junlin-goal', entry: 'index.ts', filter: [],
     originalEntry: 'extensions/goal.ts',
     files: ['goal', 'goal-runtime', 'goal-core-tools', 'goal-drafting-tools', 'goal-task-tools',
-      'goal-tool-defs', 'goal-events', 'goal-compaction'].map(file => `extensions/${file}.ts`),
-    pin: '8981c83e5661b9a30c8a28968e8c359f6737429b4c88b26396e7c1c262291311',
+      'goal-tool-defs', 'goal-events', 'goal-compaction', 'goal-shell', 'goal-startup',
+      'goal-session-state', 'goal-drafting'].map(file => `extensions/${file}.ts`),
+    pin: 'b5d6e3d19a19aa51295541265b67de3f7bf62c61b091084385fc213ae7ea9866',
   },
 };
 
@@ -199,7 +200,7 @@ function checkWrapper(row, spec, find) {
   const withoutAttribution = spec === wrappers.Fusion && equal(source?.item.extensions, []);
   if (!withoutAttribution && !equal(source?.item.extensions, filter)) row.issues.push('原包缺失或 extensions 过滤冲突');
   if (spec === wrappers.Goal && hash(join(modules, name, 'dist/shell.js')) !==
-      'fb620bb29bd01b81f57296f68f3af3a141bd412e96445fdd4ea8412424eda616') row.issues.push('Goal 运行入口缺失或变化');
+      'c80a6ded6f87c7e62191cce7c8909a304df88f207cc65334032032697490521c') row.issues.push('Goal 运行入口缺失或变化');
   if (copies.length !== 1 || !copy.personal || copy.item !== './' + local) row.issues.push('持久入口缺失、重复或来源冲突');
   const adapters = find(compactor);
   if (copy && (!source || copy.index !== source.index + 1 || adapters.some(e => !e.personal || e.index <= copy.index))) {

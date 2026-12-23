@@ -10,7 +10,7 @@ BG="$AGENT/npm/node_modules/pi-background-tasks"
 node "$REPO/extensions/fusion/preview.mjs" "$BG"
 ```
 
-- 只支持 Pi 1.10.0 和该目录中已安装、可信的 2.6.10。预览核对 manifest 及入口、工厂、Fusion、结果模块的发行文件指纹，不检查账号、不检测远端能力，也不证明整个依赖树可信。缺包、项目另装副本、其他安装布局或预览失败时保留原配置，不安装。运行时版本/指纹不同且入口仍可导入时直接交给原工厂；入口已移除则需手工回退。
+- 只支持 Pi 1.11.0 和该目录中已安装、可信的 2.8.0。预览核对 manifest 及入口、工厂、Fusion、结果模块的发行文件指纹，不检查账号、不检测远端能力，也不证明整个依赖树可信。缺包、项目另装副本、其他安装布局或预览失败时保留原配置，不安装。运行时版本/指纹不同且入口仍可导入时直接交给原工厂；入口已移除则需手工回退。
 - 检查个人和项目 `packages`、工具过滤、插件功能开关、额外 `-e`、项目可信状态及启动顺序。只在本来允许 Fusion 和 `bg_result` 的范围使用；不能把仅项目启用变成全局启用。不使用重写首条 system、折叠历史、改写声明或反复强制上架的其他扩展。无法独占、已有自定义 profile 或无法验证最终请求时不启用。
 - 只接管 `openai-responses` / `openai-codex-responses` 且模型 `compat.supportsMidConvoSystemMessages` 与 `compat.supportsAdditionalTools` 都明确为 `true` 的路由。不要为通过检查而强填能力。未知、不支持、已发现强制提示、抢先激活或注册不全时告警并保留原生获准工具；部分启用时不补齐缺项。新宿主恢复时，若标记为已打开但四项全空、入口和结果工具仍获准且可用，则保留入口供再次激活，不凭标记直接打开。运行中撤权、切树前撤权或宿主拒绝激活时停止动态激活并移除自有入口，不改同名外部工具。运行时不能证明后置扩展或代理没有改写请求。
 
@@ -25,7 +25,7 @@ node "$REPO/extensions/fusion/preview.mjs" "$BG"
    ```
 
    即从原允许集合仅排除 `dist/extensions/background-tasks.js`，不要开启原先禁用的 attribution。不要让多个包、副本或旧启动参数重复加载原入口。
-2. 在该机器的专用启动命令使用 `pi -e "$AGENT/opt/fusion/entry.ts"`，保留原启动参数，包装入口置于 `pi-codex-compaction` **之前**。Pi 1.10.0 先加载 CLI 扩展再加载设置中的包。只改过滤而漏掉 `-e` 会使普通后台功能也缺失；若共用设置的所有启动方式不能一同调整，不采用。启动原插件仍有其正常初始化行为，不属于离线测试。检查加载来源、顺序、冲突及告警；不要为测试发送付费请求。
+2. 在该机器的专用启动命令使用 `pi -e "$AGENT/opt/fusion/entry.ts"`，保留原启动参数，包装入口置于 `pi-codex-compaction` **之前**。Pi 1.11.0 先加载 CLI 扩展再加载设置中的包。只改过滤而漏掉 `-e` 会使普通后台功能也缺失；若共用设置的所有启动方式不能一同调整，不采用。启动原插件仍有其正常初始化行为，不属于离线测试。检查加载来源、顺序、冲突及告警；不要为测试发送付费请求。
 3. 用新会话对照。普通后台、delegate、通知、审批、`/fusion`、`/fusion-models` 和 `bg_result` 仍走原工厂。`activate_fusion` 只追加四项及各自规则，通常多一次工具调用和续轮，不启动任务。后续直接调用；收到终态通知后按任务 ID 取一次结果，不轮询。命令 `/fusion` 是**实际启动**，不是激活入口。原插件不保证 Fusion 跨 reload 续跑。
 4. 回退：等任务结束，退出，撤销该 `-e` 并仅恢复本次排除的原入口，保留后续本地编辑；若条目已变先人工合并。重开新会话检查原四项、命令与结果入口，再移除未改动的 `$AGENT/opt/fusion/` 副本。单独回退 Fusion 时保留共享的 `$AGENT/opt/compaction.mjs`。出现重复声明、不可达、权限异常或历史改写立即回退。
 
@@ -39,7 +39,7 @@ node "$REPO/extensions/fusion/preview.mjs" "$BG"
 
 ```sh
 node --test test.mjs piup.test.mjs fusion.test.mjs
-# 可选：PI_PACKAGE 指向可信 Pi 1.10.0 包目录，仅用其加载器加载临时替身；BG 只读指纹。
+# 可选：PI_PACKAGE 指向可信 Pi 1.11.0 包目录，仅用其加载器加载临时替身；BG 只读指纹。
 FUSION_PI_FIXTURE="$PI_PACKAGE" FUSION_FIXTURE="$BG" node --test fusion.test.mjs
 ```
 

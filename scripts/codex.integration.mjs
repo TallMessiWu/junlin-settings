@@ -146,7 +146,45 @@ test('OpenAI still uses its standalone endpoint and preserves the complete windo
   assert.equal(h.calls.length,1,JSON.stringify(h.notices));
   assert.equal(h.calls[0].endpoint,'https://api.openai.com/v1/responses/compact');
   assert.deepEqual(result.compaction.details.replay,output);
+  const {input,cacheRead,totalTokens}=result.compaction.usage;
+  assert.deepEqual([input,cacheRead,totalTokens],[60,40,104]);
+  await checkContinuation(h,result,api);
 });
+
+async function checkContinuation(h,result,provider) {
+  const {details}=result.compaction;
+  // Recreate the next projected branch and serialize the retained assistant through Pi.
+  const summary='The conversation history before this point was compacted into the following summary:\n\n<summary>\n'+details.summary+'\n</summary>';
+  h.projected.unshift({sourceEntry:{...result.compaction,type:'compaction'},messages:[{role:'user',content:summary}]});
+  const msgs=messages(h.ctx.model);
+  msgs[1]={role:'user',content:summary,timestamp:1};
+  const controller=new AbortController();
+  let wire;
+  await provider.streamSimple(h.ctx.model,{messages:msgs},{apiKey:auth.apiKey,transport:'sse',signal:controller.signal,
+    onPayload:p=>{wire=p;controller.abort();throw Error('offline')},fetch:async()=>{throw Error('unexpected')}}).result();
+  const tools={type:'additional_tools',role:'developer',tools:[{type:'function',name:'read'}]};
+  const continuation={type:'function_call_output',call_id:'call_1',output:'result'};
+  wire.input.unshift(tools); wire.input.push(continuation);
+  const payload=await h.hooks.before_provider_request({payload:wire},h.ctx);
+  assert.equal(payload.input.filter(x=>x.type==='compaction').length,1);
+  assert.deepEqual(payload.input.at(-1),continuation);
+  assert(payload.input.includes(tools));
+  assert(!JSON.stringify(payload.input).includes('final reply'));
+  assert(!JSON.stringify(payload.input).includes('compaction_trigger'));
+  return wire;
+}
+
+for (const provider of [api,codex]) {
+  test(provider.id+': HTTP failure uses the checked credential once, without retry',async t=>{
+    const h=harness(t,provider,()=>new Response('',{status:401}));
+    let reads=0;
+    h.ctx.modelRegistry.getApiKeyAndHeaders=async()=>++reads===1?auth:{...auth,apiKey:'different'};
+    assert.equal((await h.now()).cancel,true);
+    assert.equal(reads,1);
+    assert.equal(h.calls.length,1);
+    assert.equal(h.entries.length,0);
+  });
+}
 
 test('Codex now serializes a single SSE trigger; no synthetic user turn or token double counting',async t=>{
   const h=harness(t);
@@ -171,24 +209,7 @@ test('Codex now serializes a single SSE trigger; no synthetic user turn or token
   assert.equal(details.replay[0].role,'user');
   assert(!JSON.stringify(details).includes(auth.apiKey));
 
-  // Recreate the next projected branch and serialize the retained assistant through Pi.
-  const summary='The conversation history before this point was compacted into the following summary:\n\n<summary>\n'+details.summary+'\n</summary>';
-  h.projected.unshift({sourceEntry:{...result.compaction,type:'compaction'},messages:[{role:'user',content:summary}]});
-  const msgs=messages(h.ctx.model);
-  msgs[1]={role:'user',content:summary,timestamp:1};
-  const controller=new AbortController();
-  let wire;
-  await codex.streamSimple(h.ctx.model,{messages:msgs},{apiKey:auth.apiKey,transport:'sse',signal:controller.signal,
-    onPayload:p=>{wire=p;controller.abort();throw Error('offline')},fetch:async()=>{throw Error('unexpected')}}).result();
-  const tools={type:'additional_tools',role:'developer',tools:[{type:'function',name:'read'}]};
-  const continuation={type:'function_call_output',call_id:'call_1',output:'result'};
-  wire.input.unshift(tools); wire.input.push(continuation);
-  const payload=await h.hooks.before_provider_request({payload:wire},h.ctx);
-  assert.equal(payload.input.filter(x=>x.type==='compaction').length,1);
-  assert.deepEqual(payload.input.at(-1),continuation);
-  assert(payload.input.includes(tools));
-  assert(!JSON.stringify(payload.input).includes('final reply'));
-  assert(!JSON.stringify(payload.input).includes('compaction_trigger'));
+  const wire=await checkContinuation(h,result,codex);
   h.ctx.model=pick(api);
   const switched=await h.hooks.before_provider_request({payload:wire},h.ctx);
   assert(!JSON.stringify(switched??wire).includes('fake-checkpoint'));

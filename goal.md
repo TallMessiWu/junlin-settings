@@ -1,6 +1,6 @@
 # Goal 独立试用（#7，默认关闭）
 
-只包装 Pi 1.10.0 个人 npm 安装的 `pi-goal-x` 0.36.4，不需要 Fusion。优先按 [README 的同步流程](README.md#包装扩展的部署与回退) 操作：`node sync.mjs goal` 预览，确认后 `node sync.mjs --apply goal`。它不安装或改写插件包。已有手工部署时先检查入口和共享文件。
+只包装 Pi 1.11.0 个人 npm 安装的 `pi-goal-x` 0.39.4，不需要 Fusion。优先按 [README 的同步流程](README.md#包装扩展的部署与回退) 操作：`node sync.mjs goal` 预览，确认后 `node sync.mjs --apply goal`。它不安装或改写插件包。已有手工部署时先检查入口和共享文件。
 
 ## 旧版手工部署参考（不要与脚本混用）
 

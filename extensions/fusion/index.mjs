@@ -14,8 +14,7 @@ function supports(model) {
 
 export async function installFusion(pi, factory, { piVersion, version }) {
   const warn = (ctx, reason) => ctx.ui.notify(`Fusion: ${reason}; dynamic loading off`, 'warning');
-  if (piVersion !== '1.10.0' || version !== '2.6.10') {
-    pi.on('session_start', (_, ctx) => warn(ctx, 'unverified version'));
+  if (piVersion !== '1.11.0' || version !== '2.8.0') {
     return factory(pi);
   }
 
@@ -27,7 +26,7 @@ export async function installFusion(pi, factory, { piVersion, version }) {
     opened = false;
     pi.appendEntry(marker, { opened });
   });
-  // Only this factory sees the facade. In 2.6.10 its Fusion startup writer
+  // Only this factory sees the facade. In 2.8.0 its Fusion startup writer
   // moves the four names to the tail, even when they were already restored.
   await factory({ ...pi,
     registerCommand(name, options) {

@@ -16,7 +16,7 @@ mkdir -p "$pkg"
 if [ -n "${PIUP_ORIGINALS:-}" ]; then
     cp -R "$PIUP_ORIGINALS/pi-codex-compaction/." "$pkg/"
 else
-    (cd "$work" && archive=$(npm pack pi-codex-compaction@0.3.1 --offline --ignore-scripts --silent) &&
+    (cd "$work" && archive=$(npm pack pi-codex-compaction@0.3.2 --offline --ignore-scripts --silent) &&
         tar -xzf "$archive" -C "$pkg" --strip-components=1)
 fi
 node plugins.mjs --apply compact

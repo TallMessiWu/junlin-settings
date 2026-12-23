@@ -50,7 +50,7 @@ async function session(provider = model) {
     for (const name of fusion) shell.registerTool(tool(name, () => ({
       schema_version: 'pi-background-tasks.fusion-launch.v1', task: { id: 'job' }, run_id: 'run' })));
     shell.on('session_start', () => shell.setActiveTools([...shell.getActiveTools(), ...fusion]));
-  }, { piVersion: '1.10.0', version: '2.6.10' });
+  }, { piVersion: '1.11.0', version: '2.8.0' });
   await installGoal(pi, shell => {
     const state = { openGoals: () => [], tasksEnabled: true, runningGoalId: null, activeAudit: null, goalModalDepth: 0 };
     shell._goalCore = { state };
@@ -273,14 +273,14 @@ const fixture = process.env.PI_AI_FIXTURE;
 async function responses() {
   const pkg = JSON.parse(await readFile(resolve(fixture, 'package.json'), 'utf8'));
   assert.equal(pkg.name, '@earendil-works/pi-ai');
-  assert.equal(pkg.version, '1.10.0');
+  assert.equal(pkg.version, '1.11.0');
   return import(pathToFileURL(resolve(fixture, 'dist/api/openai-responses-shared.js')));
 }
 const compact = process.env.PIUP_ORIGINALS && resolve(process.env.PIUP_ORIGINALS, 'pi-codex-compaction');
 async function hybrid() {
   const pkg = JSON.parse(await readFile(resolve(compact, 'package.json'), 'utf8'));
   assert.equal(pkg.name, 'pi-codex-compaction');
-  assert.equal(pkg.version, '0.3.1');
+  assert.equal(pkg.version, '0.3.2');
   return import(pathToFileURL(resolve(compact, 'src/inline-tools.ts')));
 }
 
@@ -332,7 +332,7 @@ test('negative control: hybridTools changes the serialized header on reactivatio
 for (const order of [null, ['fusion', 'goal'], ['goal', 'fusion']]) {
   const scenario = order?.join(' → ') ?? 'no activation';
   test(`combined transcript: ${scenario}`, () => replay(order, synthetic));
-  test(`Pi Responses: ${scenario}`, { skip: !fixture && 'set PI_AI_FIXTURE to pi-ai 1.10.0' }, async () => {
+  test(`Pi Responses: ${scenario}`, { skip: !fixture && 'set PI_AI_FIXTURE to pi-ai 1.11.0' }, async () => {
     const api = await responses();
     await replay(order, api.prepareResponsesPrompt);
   });

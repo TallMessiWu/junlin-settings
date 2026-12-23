@@ -157,8 +157,8 @@ node sync.mjs --apply footer        # 可选：应用底栏补丁，行为见下
 | `workflow` | 只将 `subagents.json` 的 `workflowToolExposure` 设为 `skill` | 同上，另需包内 `workflow-authoring` 和 `read` |
 | `todo` | 仅精简 `guidance.promptGuidelines` | [RPIV 2.16.0，检查 XDG 根和数组冲突](rpiv-sync.md) |
 | `ask` | 精简 `guidance.description` 和 `guidance.promptGuidelines` | [RPIV 2.16.0](rpiv-sync.md) |
-| `fusion` | [首次激活再追加四项工具](fusion.md)，保留后台和结果入口 | Pi 1.10.0，pi-background-tasks 2.6.10 |
-| `goal` | [随草稿和目标状态加载](goal.md)，不要求先安装 Fusion | Pi 1.10.0，pi-goal-x 0.36.4 |
+| `fusion` | [首次激活再追加四项工具](fusion.md)，保留后台和结果入口 | Pi 1.11.0，pi-background-tasks 2.8.0 |
+| `goal` | [随草稿和目标状态加载](goal.md)，不要求先安装 Fusion | Pi 1.11.0，pi-goal-x 0.39.4 |
 | `codemode` | 在默认工具旁启用 Codemode，不强制仅用它 | Pi 支持内置 Codemode，已有禁用或 only 策略时人工处理 |
 | `theme` | `cc-light/cc-dark` | 已安装 CC Style |
 | `model` | 全局默认 `openai-codex/gpt-6.3-astra`，不改思考强度、项目覆盖或登录 | 先用 `pi auth check --provider openai-codex --no-refresh` 和 `pi --list-models gpt-6.3-astra` 核实 |
@@ -167,7 +167,7 @@ node sync.mjs --apply footer        # 可选：应用底栏补丁，行为见下
 | `long` | `autoEnable: true`，不修改现有子代理策略 | `pi-openai-long-context`，确认渠道支持长上下文 |
 | `usage` | 启用 Codex 辅助查询 ChatGPT 套餐额度 | `@narumitw/pi-usage`，用户确认两个登录为同一账号和 workspace 后才可运行 `CONFIRM_SAME_WORKSPACE=yes node sync.mjs --apply usage` |
 
-参考环境：Pi 1.10.0、CC Style 1.0.27、Pi Usage 0.71.3、OpenAI Long Context 0.8.0。不要为套补丁而降级。这里不存认证文件、聊天记录或整份 settings.json。
+参考环境：Pi 1.11.0、CC Style 1.0.27、Pi Usage 0.71.3、OpenAI Long Context 0.8.0。不要为套补丁而降级。这里不存认证文件、聊天记录或整份 settings.json。
 
 ### 包装扩展的部署与回退
 
@@ -200,7 +200,7 @@ node "$SYNC" --rollback workflow  # 只恢复原字段，不影响 Agent 和其�
 
 与 `agent` 共用 Pi 根和版本检查，独立保留本机 `.workflow-skill.rollback.json`（0600，勿分享）。重复应用不刷新记录；字段发生后续修改时停止回退。即使版本已更新、Skill 或 read 不再可用，只要原根下仍有同名包、有效版本和 `src/index.ts`，就可按记录回退未被改过的字段。缺失或异常时先检查插件包内 `skills/workflow-authoring/SKILL.md`；不安装、不修改技能或工具策略。保留 `deferred`、禁用的 Workflow 和项目 `.pi/subagents.json` 暴露覆盖；如仅需调整全局默认值，在无覆盖目录重新预览。
 
-按 Pi 1.10.0 检查用户及项目 `.pi/settings.json` 的 `defaultTools`（用户文件在 Pi 根），两处都要能用 `read`；仅项目加回不够。无法确认直接读取时（如 Codemode only）停止。静态预览看不到运行时过滤、扩展冲突或权限，请在新会话确认 `read` 和 `SubagentWorkflow` 均可用，否则回退。
+按 Pi 1.11.0 检查用户及项目 `.pi/settings.json` 的 `defaultTools`（用户文件在 Pi 根），两处都要能用 `read`；仅项目加回不够。无法确认直接读取时（如 Codemode only）停止。静态预览看不到运行时过滤、扩展冲突或权限，请在新会话确认 `read` 和 `SubagentWorkflow` 均可用，否则回退。
 
 普通任务不带整篇教程，也无需额外读取。入口和参数保留，仅用户明确要求编排、调用指示执行的 Skill/命令或指定已保存的工作流时才可使用。首次编写脚本通常多 **1 次 read** 和相应的模型续轮，已有参考可复用；跳过文档可能写错脚本 API 或恢复逻辑。`SUBAGENTS_FIXTURE` 用法见下，`agent.test.mjs` 还对照 inline/skill 新会话，使用真实插件声明、Pi 循环与 read，模拟模型响应和 Workflow 执行。无夹具时跳过会话探针；未验证真实模型是否遵循指引、计费或缓存。
 
@@ -218,7 +218,7 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 
 缺包、缺入口或版本未知时先人工核对安装，不自动安装或降级。损坏的 JSON、未知模式或链接请先人工处理。不要和 Pi 设置编辑并行写入。应用前仅在用户根创建 `.agent-compact.rollback.json`（0600，原模式及配置文件是否为新建），不要分享或提交。重复应用不刷新记录。回退保留其他后续编辑；同字段已变或有遗留记录时停止，人工对照后再处理。
 
-**新开会话**验证。compact 精简类型列表与委派说明，不改参数，也不增加搜索步骤。包存在不代表已启用；请核对禁用规则和实际工具列表。离线用可信的解包目录（带 `dist`，可解析 Pi 1.10.0 及依赖）运行 `SUBAGENTS_FIXTURE=包目录 node --test agent.test.mjs`：隔离新进程对照 full/compact，验证描述变短、参数一致、Agent 和 `get_subagent_result` 已注册，前台显式调用只请求一次模拟 Provider 并返回结果。未提供目录时跳过该项。
+**新开会话**验证。compact 精简类型列表与委派说明，不改参数，也不增加搜索步骤。包存在不代表已启用；请核对禁用规则和实际工具列表。离线用可信的解包目录（带 `dist`，可解析 Pi 1.11.0 及依赖）运行 `SUBAGENTS_FIXTURE=包目录 node --test agent.test.mjs`：隔离新进程对照 full/compact，验证描述变短、参数一致、Agent 和 `get_subagent_result` 已注册，前台显式调用只请求一次模拟 Provider 并返回结果。未提供目录时跳过该项。
 
 自主委派可能减少，未用真实模型验证。自愿实测时固定模型、插件、项目和任务，分别在 full 与 compact 的新会话重复普通问题、明确要求委派和不点名工具的跨文件调查；比较首轮输入、主动委派次数、显式调用成功率及结果是否取回。只分享脱敏汇总；若可达性下降就回退。
 
@@ -228,17 +228,17 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 | --- | --- | --- |
 | `name` | [@pi-archimedes/session-name](https://github.com/archimedes-codes/pi-archimedes) 2.16.0 | 首条输入后台命名、识别展开的 Skill 和用户参数、退出时还原标题 |
 | `todo` | [@juicesharp/rpiv-todo](https://github.com/juicesharp/rpiv-mono) 2.16.0 | 全屏向上滚动时隐藏任务浮层 |
-| `compact` | [pi-codex-compaction](https://github.com/jvm/pi-mono) 0.3.1 | `/server-compaction now` 立即压缩、`next` 仅下一次合适请求触发。官方 OpenAI Responses 与 Codex OAuth 均接入手动入口，Codex now 仍需在目标账号验证 |
+| `compact` | [pi-codex-compaction](https://github.com/jvm/pi-mono) 0.3.2 | `/server-compaction now` 立即压缩、`next` 仅下一次合适请求触发。官方 OpenAI Responses 与 Codex OAuth 均接入手动入口，Codex now 仍需在目标账号验证 |
 
 `node plugins.mjs` 默认只检查。比如只想要 Todo 的效果，安装 npm 原版后运行 `node plugins.mjs --apply todo`。基准版本在 `inventory.json`，原版和目标 SHA-256 在 `patches/manifest.json`，每个模块只有一份 `patches/<模块名>.patch`；许可在 `notices/`。若还配置了旧 fork，请先确认原分支已推送、无本地改动，检查项目中的禁用规则，验证 npm 版本和补丁可用后再卸载旧来源，恢复加载顺序和过滤。不要同时加载两份实现。
 
 ### 手动压缩
 
 - `/server-compaction next`：不立即发请求。下一次符合条件的普通推理临时使用 1,000 token 阈值，之后恢复原设置。这不是强制服务端立即生成检查点。
-- `/server-compaction now`：先等会话空闲，需要一个正常结束的助手回复。OpenAI 保持独立 `/responses/compact`；Codex 使用 Pi 的 Codex OAuth 和 SSE，提交一个 `compaction_trigger`，不跨账号或切换 Provider，不做付费重试。仅接受单个有效、已完成的检查点，保留有上限的最近用户文本。服务端拒绝、取消或结果不完整时不替换历史。
+- `/server-compaction now`：先等会话空闲，需要一个正常结束的助手回复。两条路由都复用本次校验过的凭据，提交结果前再核对身份。OpenAI 保持独立 `/responses/compact`；Codex 使用 Pi 的 Codex OAuth 和 SSE，提交一个 `compaction_trigger`，不跨账号或切换 Provider，不做付费重试。仅接受单个有效、已完成的检查点，保留有上限的最近用户文本。服务端拒绝、取消或结果不完整时不替换历史。
 - Codex 的手动路径参考 [Codex Remote V2](https://github.com/openai/codex/blob/main/codex-rs/core/src/compact_remote_v2_attempt.rs)，不是公开 API 保证。离线测试复用了 Pi 的请求序列化及 SSE 解析，**没有证明特定订阅已开放这个能力**。切换 Provider 时建议新建会话，旧加密检查点不能跨路由复用。先保留两个登录。
 - 安装或从旧版升级：先 `node plugins.mjs compact`，确认后 `node plugins.mjs --apply compact`，在目标 Pi 会话执行 `/reload`。即时压缩、Codex 和阈值查询都在 `patches/compact.patch` 中。
-- 验证：`sh scripts/test-codex.sh` 使用本机 Pi 的公开模块、临时插件副本和模拟 HTTP；要求本地 npm 缓存有 0.3.1，或指定 `PIUP_ORIGINALS`。非托管安装可用 `PI_TEST_HOST` 指向含 Pi 的 node_modules 的父目录。检查重复安装一致性、两条路由、一次性阈值、失败保护、用量和工具续接，不调用真实模型。
+- 验证：`sh scripts/test-codex.sh` 使用本机 Pi 的公开模块、临时插件副本和模拟 HTTP；要求本地 npm 缓存有 0.3.2，或指定 `PIUP_ORIGINALS`。非托管安装可用 `PI_TEST_HOST` 指向含 Pi 的 node_modules 的父目录。检查重复安装一致性、两条路由、一次性阈值、失败保护、用量和工具续接，不调用真实模型。
 
 ### 手动维护基准
 
@@ -257,7 +257,7 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 
 黄色表示到达模型最低有效 API 分档的 90%，严格超过才变橙色。同一模型最近一次有效输入（含读写缓存，不含输出）超过分档也显示橙色。红色优先：按最早生效的自动压缩阈值，达到 85% 就变红。模型没有分档时，达到压缩阈值的 75% 先变黄。没有自动压缩时，窗口用到 90% 变红。
 
-配套的 `patches/compact.patch` 通过 Pi 事件返回常规阈值，能区分失败暂停、当前请求被跳过和一次性的 `next`。不装这个补丁时，如果 Pi 注册了 `server-compaction` 命令，底栏按 0.3.1 的路由、启动参数和当前分支设置估算，无法判断内部暂停或单次请求兼容性。没有插件时只看 Pi 本地设置。大段工具输出可能直接跨过预警线。
+配套的 `patches/compact.patch` 通过 Pi 事件返回常规阈值，能区分失败暂停、当前请求被跳过和一次性的 `next`。不装这个补丁时，如果 Pi 注册了 `server-compaction` 命令，底栏按 0.3.2 的路由、启动参数和当前分支设置估算，无法判断内部暂停或单次请求兼容性。没有插件时只看 Pi 本地设置。大段工具输出可能直接跨过预警线。
 
 这不是订阅扣费通知。上次输入和下次上下文估计是两件事，模型回报的用量也可能不完整。实际价格看渠道与合约：[OpenAI](https://developers.openai.com/api/docs/pricing/)、[Gemini](https://ai.google.dev/gemini-api/docs/pricing)、[Claude](https://platform.claude.com/docs/en/about-claude/pricing)。
 
@@ -265,15 +265,17 @@ node "$SYNC" --rollback agent          # 在同一 Pi 根恢复原字段或移�
 
 ```sh
 node --test test.mjs piup.test.mjs todo-overlay.test.mjs context.test.mjs fusion.test.mjs goal.test.mjs combined.test.mjs
-# 可选：指向可信、本机已安装且依赖齐全的 @earendil-works/pi-ai 1.10.0 包根目录
+# 可选：指向可信、本机已安装且依赖齐全的 @earendil-works/pi-ai 1.11.0 包根目录
 PI_AI_FIXTURE=/path/to/pi-ai node --test combined.test.mjs
 # 以下两个变量指向可信的解包目录。测试复制公开插件文件，用假 pi 命令和临时 HOME，不升级本机。
 GOAL_FIXTURE=/path/to/pi-goal-x FUSION_FIXTURE=/path/to/pi-background-tasks node --test maintenance.test.mjs
-# 同时提供可信的原版 pi-codex-compaction 0.3.1（位于 originals/pi-codex-compaction）
+# 同时提供可信的原版 pi-codex-compaction 0.3.2（位于 originals/pi-codex-compaction）
 PI_AI_FIXTURE=/path/to/pi-ai PIUP_ORIGINALS=/path/to/originals node --test combined.test.mjs
 ```
 
-`maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。完整的升级对照用例还要求 `PIUP_ORIGINALS` 在原有四个基准包外包含对应版本的 `pi-goal-x`、`pi-background-tasks`、`@tintinweb/pi-subagents`、`@juicesharp/rpiv-ask-user-question` 和 `@juicesharp/rpiv-config`。`FUSION_PI_FIXTURE` 指向可信 Pi 1.10.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
+同时提供 `FUSION_PI_FIXTURE`、`GOAL_FIXTURE`、`FUSION_FIXTURE` 时，`maintenance.test.mjs` 还会用 Pi 加载两个可信发布包，检查工具默认暴露、结果入口和 `get_goal` 分页参数，不启动任务。
+
+`maintenance.test.mjs` 串起两项部署、只读审计、从其他目录调用软链接 `piup`、独立回退。完整的升级对照用例还要求 `PIUP_ORIGINALS` 在原有四个基准包外包含对应版本的 `pi-goal-x`、`pi-background-tasks`、`@tintinweb/pi-subagents`、`@juicesharp/rpiv-ask-user-question` 和 `@juicesharp/rpiv-config`。`FUSION_PI_FIXTURE` 指向可信 Pi 1.11.0 的 `pi-coding-agent` 包目录时，`test.mjs` 还会检查三条手动命令能被 Pi 发现且不占默认提示词。没有对应夹具时测试会跳过。
 
 [联合回归](combined.test.mjs) 不联网。指定 Pi 夹具后才检查真实序列化，覆盖两种激活顺序、复用、空闲压缩和重新激活；[回放规则和负对照](context-acceptance.md) 见验收说明。
 
