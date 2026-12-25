@@ -17,7 +17,6 @@
   },
   "projectOnly": ["npm:pi-wechat-assistant", "npm:pi-memory"],
   "globalSkills": {
-    "https://github.com/vercel-labs/skills": ["find-skills"],
     "rex skill setup": ["rex"],
     "private:ask-owner": ["code-like-me", "write-like-me"]
   },
