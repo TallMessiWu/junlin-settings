@@ -14,8 +14,9 @@ test('CC footer renders only against its own live Pi runtime, including late fra
     const { createExtensionRuntime, loadExtensionFromFactory } = await import(
       pathToFileURL(join(host, 'dist/core/extensions/loader.js')));
     const [path] = Object.keys(specs.footer.files);
-    const original = readFileSync(join(originals, specs.footer.package, path), 'utf8');
-    const source = trial('footer', { [path]: original }).files[path];
+    const files = Object.fromEntries(Object.keys(specs.footer.files).map(
+      file => [file, readFileSync(join(originals, specs.footer.package, file), 'utf8')]));
+    const source = trial('footer', files).files[path];
     const layout = stripTypeScriptTypes(readFileSync(join(originals, specs.footer.package,
       'extensions/feature/shell/footer-layout.ts'), 'utf8')).replace(/^export /gm, '');
     const code = stripTypeScriptTypes(source).replace(/^import\s+[^;]+;|^export \{[^;]+;/gm, '')

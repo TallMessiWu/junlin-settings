@@ -445,3 +445,90 @@
 +		if (activeSession === session) activeSession = undefined;
 +	});
  }
+--- a/extensions/feature/shell/token-rate.ts
++++ b/extensions/feature/shell/token-rate.ts
+@@ -1,7 +1,7 @@
+ /**
+  * footer 输出速率的共享状态：working-message 负责采集，footer 负责显示。
+  *
+- * average：一次用户指令的墙钟平均（工具等待计入分母），显示 `avg`。
++ * average：一次用户指令的纯输出平均（只计每轮首个内容块到输出结束，剔除首字等待与工具执行），显示 `avg`。
+  * live：最近 1 秒的瞬时速率，生成期暂停时钟，显示 `live`；指令结束定格为整段平均。
+  * token 与 working-message 同源：变大的 provider `usage.output` 覆盖估算，否则按 delta 累加
+  * （CJK 1 token，其余 chars/4）。没有变大的 usage 不当作累计值：Anthropic 的 message_start
+@@ -27,6 +27,9 @@ interface TokenSample {
+ 
+ let runStartTime = 0;
+ let carriedTokens = 0;
++let carriedActiveMs = 0;
++let segmentFirstTokenAt = 0;
++let segmentLastAt = 0;
+ let currentTokens = 0;
+ let pauseStartedAt = 0;
+ /** 并行工具调用数；>0 时瞬时采样暂停。 */
+@@ -43,6 +46,9 @@ let countedUsage = 0;
+ export function resetTokenRate(startAt = 0): void {
+ 	runStartTime = startAt;
+ 	carriedTokens = 0;
++	carriedActiveMs = 0;
++	segmentFirstTokenAt = 0;
++	segmentLastAt = 0;
+ 	currentTokens = 0;
+ 	pauseStartedAt = 0;
+ 	activeTools = 0;
+@@ -61,8 +67,13 @@ export function resetTokenRate(startAt = 0): void {
+  */
+ export function carryTokenRate(): void {
+ 	if (currentTokens > 0) carriedTokens += currentTokens;
++	if (segmentFirstTokenAt && segmentLastAt > segmentFirstTokenAt) {
++		carriedActiveMs += segmentLastAt - segmentFirstTokenAt;
++	}
+ 	currentTokens = 0;
+ 	countedUsage = 0;
++	segmentFirstTokenAt = 0;
++	segmentLastAt = 0;
+ }
+ 
+ /** 工具开始执行：计数 +1，第一个工具才真正暂停瞬时采样。 */
+@@ -82,7 +93,9 @@ export function resumeTokenRate(): void {
+ 
+ /** 本指令第一个内容块开始时调用；同一指令后续消息不覆盖。 */
+ export function markFirstToken(now = Date.now()): void {
+-	if (runStartTime && !firstTokenAt) firstTokenAt = now;
++	if (!runStartTime) return;
++	if (!firstTokenAt) firstTokenAt = now;
++	if (!segmentFirstTokenAt) segmentFirstTokenAt = now;
+ }
+ 
+ function estimateTokens(text: string): number {
+@@ -99,7 +112,12 @@ function pushSample(time: number, cum: number): void {
+ 
+ function updateRates(now: number): void {
+ 	const total = carriedTokens + currentTokens;
+-	const elapsed = (now - runStartTime) / 1000;
++	if (segmentFirstTokenAt && now > segmentLastAt) segmentLastAt = now;
++	const segmentMs =
++		segmentFirstTokenAt && segmentLastAt > segmentFirstTokenAt
++			? segmentLastAt - segmentFirstTokenAt
++			: 0;
++	const elapsed = (carriedActiveMs + segmentMs) / 1000;
+ 	if (elapsed > 0) lastRate = total / elapsed;
+ 	if (samples.length < 2) return;
+ 	const first = samples[0]!;
+@@ -115,6 +133,7 @@ export function sampleTokenDelta(delta: string, now = Date.now()): void {
+ 	if (!runStartTime) return;
+ 	const added = estimateTokens(delta);
+ 	if (added <= 0) return;
++	if (!segmentFirstTokenAt) segmentFirstTokenAt = now;
+ 	currentTokens += added;
+ 	if (pauseStartedAt) return;
+ 	pushSample(now, carriedTokens + currentTokens);
+@@ -169,6 +188,8 @@ export function startMessageSegment(now = Date.now()): void {
+ 	usageAnchorTime = now;
+ 	usageAnchorTokens = currentTokens;
+ 	countedUsage = 0;
++	segmentFirstTokenAt = 0;
++	segmentLastAt = 0;
+ }
+ 
+ /** 整段指令的累计 token 数：已结转段 + 当前段。 */

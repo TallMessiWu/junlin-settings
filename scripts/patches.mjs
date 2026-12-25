@@ -62,9 +62,8 @@ export function trial(key, files, reverse = false) {
 
 export function probes(key, files) {
   const script = join(root, 'scripts/probe.mjs');
-  const data = key === 'footer' ? { 'footer.ts': files[Object.keys(specs.footer.files)[0]] } : files;
   const result = spawnSync(process.execPath, ['--permission', `--allow-fs-read=${script}`, script], {
-    input: JSON.stringify({key, files:data}), env:{}, encoding:'utf8', timeout:4500, maxBuffer:65536,
+    input: JSON.stringify({key, files}), env:{}, encoding:'utf8', timeout:4500, maxBuffer:65536,
   });
   if (result.status !== 0) throw Error('行为探针无法运行，请检查 Node 版本及文件结构');
   const results = JSON.parse(result.stdout);

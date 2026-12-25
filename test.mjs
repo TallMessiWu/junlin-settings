@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const agent = mkdtempSync(join(realpathSync(tmpdir()), 'test-junlin-'));
 const cc = join(agent, 'npm/node_modules/pi-cc-extensions');
 const shell = join(cc, 'extensions/feature/shell');
 const footer = join(shell, 'footer.ts');
+const tokenRate = join(shell, 'token-rate.ts');
 const settings = join(agent, 'settings.json');
 const read = file => readFileSync(file, 'utf8');
 const save = (file, value) => writeFileSync(file, JSON.stringify(value));
@@ -115,16 +116,50 @@ test('refuse conflicts, bulk writes, unconfirmed usage and unknown footer edits'
 });
 
 test('replay and check the patched footer', { skip: !process.env.CC_ORIGINAL }, async () => {
+  const tokenRateOriginal = join(dirname(process.env.CC_ORIGINAL), 'token-rate.ts');
   copyFileSync(process.env.CC_ORIGINAL, footer);
+  copyFileSync(tokenRateOriginal, tokenRate);
   const preview = run('footer');
   assert.equal(preview.status, 0, preview.stderr);
   assert.equal(read(footer), read(process.env.CC_ORIGINAL));
+  assert.equal(read(tokenRate), read(tokenRateOriginal));
   const apply = run('--apply', 'footer');
   assert.equal(apply.status, 0, apply.stderr);
   assert.match(run('--apply', 'footer').stdout, /已一致/);
 
-  // 只测试哈希校验后的纯函数，不启动模型或连接账号
+  // 验证 token-rate：剔除首字前等待与工具执行时间，支持多轮与中途手动停止
   const { stripTypeScriptTypes } = await import('node:module');
+  const trSrc = stripTypeScriptTypes(read(tokenRate)).replace(/^export (?=function )/gm, '');
+  const tr = Function(trSrc + ';return {resetTokenRate,startMessageSegment,markFirstToken,sampleTokenDelta,recordProviderUsage,pauseTokenRate,resumeTokenRate,carryTokenRate,displayTokenRate,currentTtftMs};')();
+  tr.resetTokenRate(1000);
+  tr.startMessageSegment(1000);
+  tr.markFirstToken(3000);
+  tr.sampleTokenDelta('abcd'.repeat(50), 4000);
+  tr.recordProviderUsage(200, 5000, true);
+  assert.equal(Math.round(tr.displayTokenRate('average')), 100);
+  assert.equal(tr.currentTtftMs(), 2000);
+  tr.pauseTokenRate(5000);
+  tr.resumeTokenRate();
+  tr.carryTokenRate();
+  // 工具跑 60 小时，下一轮 prefill 等 3 秒
+  tr.startMessageSegment(216_005_000);
+  tr.markFirstToken(216_008_000);
+  tr.sampleTokenDelta('abcd'.repeat(100), 216_009_000);
+  tr.recordProviderUsage(400, 216_010_000, true);
+  tr.carryTokenRate();
+  assert.equal(Math.round(tr.displayTokenRate('average')), 150);
+  // 下一轮生成一半手动停止（不触发 final，且停前卡住 10 秒）
+  tr.startMessageSegment(216_011_000);
+  tr.markFirstToken(216_012_000);
+  tr.sampleTokenDelta('abcd'.repeat(100), 216_013_000);
+  tr.carryTokenRate();
+  assert.equal(Math.round(tr.displayTokenRate('average')), 140);
+  // 下一轮还没开始思考就手动停止，不影响已有 avg
+  tr.startMessageSegment(216_025_000);
+  tr.carryTokenRate();
+  assert.equal(Math.round(tr.displayTokenRate('average')), 140);
+
+  // 只测试哈希校验后的纯函数，不启动模型或连接账号
   const src = stripTypeScriptTypes(read(footer));
   const part = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
   const events = {};

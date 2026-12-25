@@ -192,7 +192,7 @@ for (const key of Object.keys(specs)) {
   });
 }
 
-function upgrade(t, key, change, {active=true, version='9.9.9', cached=true, npm12=false} = {}) {
+function upgrade(t, key, change, {active=true, version='9.9.9', cached=true, npm12=false, allPatched=false} = {}) {
   const fx = fixture(t);
   const {dir,write} = fx;
   const spec = specs[key];
@@ -204,12 +204,18 @@ function upgrade(t, key, change, {active=true, version='9.9.9', cached=true, npm
   write(base+'package.json',JSON.stringify({name:spec.package,version:spec.version}));
   for (const [path,text] of Object.entries(active ? patched : files)) if(text !== null) write(base+path,text);
   write('replacement/'+spec.package+'/package.json',JSON.stringify({name:spec.package,version}));
-  write('replacement/'+spec.package+'/'+entry,replacement);
+  const packedFiles = [];
+  for (const [path,text] of Object.entries(files)) {
+    const body = path === entry ? replacement : (allPatched ? patched[path] : text);
+    if (body === null) continue;
+    write('replacement/'+spec.package+'/'+path, body);
+    if (cached) write('package/'+path, body);
+    packedFiles.push({path});
+  }
   if (cached) {
-    write('package/'+entry,replacement);
     execFileSync('tar',['-czf','clean.tgz','package'],{cwd:dir});
   }
-  const meta = {name:spec.package,version,filename:'clean.tgz',integrity:'fixture',files:[{path:entry}]};
+  const meta = {name:spec.package,version,filename:'clean.tgz',integrity:'fixture',files:packedFiles};
   write('bin/npm', `#!/bin/sh
 set -e
 [ "$1" = pack ] && [ "$3" = --offline ] && [ "$4" = --ignore-scripts ] || exit 1
@@ -298,7 +304,7 @@ for (const npm12 of [false, true]) integration(`compatible upstream edit survive
   assert.equal(fx.run('',[],'audit.mjs').status,0);
 });
 integration('upstream behavior without identical diff is flagged for retirement', t => {
-  const fx=upgrade(t,'footer',(_,patched)=>patched.replace('let agentRunning = false;', 'let agentRunning = false; /* upstream */'));
+  const fx=upgrade(t,'footer',(_,patched)=>patched.replace('let agentRunning = false;', 'let agentRunning = false; /* upstream */'),{allPatched:true});
   const result=fx.run();
   assert.equal(result.status,2);
   assert.match(result.stdout,/上游原版已通过/);

@@ -31,7 +31,8 @@ function probe(label, build) {
 const events = `const handlers = {}; const pi = { on: (k, fn) => handlers[k] = fn };`;
 const theme = `const theme = {fg: (k,v) => '<'+k+'>'+v, getFgAnsi: k => '<'+k+'>'};`;
 if (key === 'footer') {
-  const f = strip(files['footer.ts']);
+  const f = strip(files['extensions/feature/shell/footer.ts']);
+  const tr = strip(files['extensions/feature/shell/token-rate.ts']);
   probe('live-average', () => `${events}
     let agentRunning = false, currentTui = null;
     ${part(f, 'pi.on("agent_start"', 'pi.on("model_select"')}
@@ -66,6 +67,26 @@ if (key === 'footer') {
       const color = (tokens, last=0) => contextBarColor([{inputTokensAbove:n}], last, tokens, 2*n, 3*n);
       return color(n*.9-1)==='accent' && color(n*.9)==='warning' && color(n)==='warning'
         && color(n+1)==='orange' && color(0,n+1)==='orange' && color(1.7*n)==='error'; });`);
+  probe('avg-active-time', () => `
+    ${tr}
+    resetTokenRate(1000);
+    startMessageSegment(1000);
+    markFirstToken(3000);
+    sampleTokenDelta('abcd'.repeat(50), 4000);
+    recordProviderUsage(200, 5000, true);
+    if (Math.round(displayTokenRate('average')) !== 100 || currentTtftMs() !== 2000) return false;
+    pauseTokenRate(5000);
+    resumeTokenRate();
+    carryTokenRate();
+    startMessageSegment(3605000);
+    markFirstToken(3608000);
+    sampleTokenDelta('abcd'.repeat(100), 3609000);
+    recordProviderUsage(400, 3610000, true);
+    carryTokenRate();
+    if (Math.round(displayTokenRate('average')) !== 150) return false;
+    startMessageSegment(3611000);
+    carryTokenRate();
+    return Math.round(displayTokenRate('average')) === 150 && currentTtftMs() === 2000;`);
 } else if (key === 'name') {
   probe('early-skill-name', () => `${events}
     const AbortController = class {signal = {aborted:false};}, crypto = {randomUUID:()=> 'id'};
