@@ -17,9 +17,6 @@
   },
   "projectOnly": ["npm:pi-wechat-assistant", "npm:pi-memory"],
   "globalSkills": {
-    "https://github.com/ChromeDevTools/chrome-devtools-mcp": ["a11y-debugging", "chrome-devtools", "cookie-debugging", "debug-optimize-lcp", "memory-leak-debugging", "troubleshooting"],
-    "https://github.com/GoogleChrome/modern-web-guidance": ["chrome-extensions", "modern-web-guidance"],
-    "https://github.com/google/elephant-goldfish-model": ["egm-bootstrap", "egm-brainstorm", "egm-draft", "egm-drift-report", "egm-resolve", "egm-review", "egm-review-loop"],
     "https://github.com/vercel-labs/skills": ["find-skills"],
     "rex skill setup": ["rex"],
     "private:ask-owner": ["code-like-me", "write-like-me"]
