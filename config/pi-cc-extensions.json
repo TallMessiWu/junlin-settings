@@ -42,7 +42,6 @@
   ],
   "footerLine1Keys": [
     "model",
-    "git",
     "context",
     "rate",
     "cache",
@@ -52,6 +51,7 @@
     "cwd",
     "pi-usage",
     "cost",
+    "git",
     "usage",
     "long-context"
   ],
