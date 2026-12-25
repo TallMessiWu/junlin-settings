@@ -39,19 +39,17 @@ test('Pi discovers all three maintenance commands without advertising them to th
     assert.equal(formatSkillsForPrompt(manual), '');
   });
 
-test('inventory separates optional wrappers from private package sources and uses the selected Pi root', () => {
-  const original = { packages: ['npm:pi-goal-x', { source: './opt/junlin-goal/index.ts' },
-    './opt/fusion/entry.ts', 'git:private-source'] };
+test('inventory separates private package sources and uses the selected Pi root', () => {
+  const original = { packages: ['npm:pi-web-access', 'git:private-source'] };
   save(settings, original);
-  const goal = join(agent, 'npm/node_modules/pi-goal-x');
-  mkdirSync(goal, { recursive: true });
-  save(join(goal, 'package.json'), { version: 'private-value' });
+  const web = join(agent, 'npm/node_modules/pi-web-access');
+  mkdirSync(web, { recursive: true });
+  save(join(web, 'package.json'), { version: 'private-value' });
   const result = spawnSync(process.execPath, [fileURLToPath(new URL('./check.mjs', import.meta.url))], {
     encoding: 'utf8', env: { ...process.env, HOME: agent, PI_CODING_AGENT_DIR: '~' },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /pi-goal-x 版本未知/);
-  assert.match(result.stdout, /包装入口（已配置）： goal, fusion/);
+  assert.match(result.stdout, /pi-web-access 版本未知/);
   assert.match(result.stdout, /其他来源数（保留）： 1/);
   assert.doesNotMatch(result.stdout + result.stderr, /private-/);
   assert.equal(read(settings), JSON.stringify(original));
@@ -104,18 +102,6 @@ test('model changes only the default provider and model, not the thinking level 
     ...original, defaultProvider: 'openai-codex', defaultModel: 'gpt-6.3-astra',
   });
   assert.match(run('model').stdout, /已一致/);
-});
-
-test('--context is only a shortcut for the six explicit previews', () => {
-  save(settings, { packages: [], theme: 'local' });
-  const before = read(settings);
-  const expected = run('agent', 'workflow', 'todo', 'ask', 'fusion', 'goal');
-  const actual = run('--context');
-  for (const key of ['status', 'stdout', 'stderr']) assert.equal(actual[key], expected[key]);
-  for (const args of [['--apply', '--context'], ['--rollback', '--context'], ['--context', 'model']]) {
-    assert.equal(run(...args).status, 2);
-  }
-  assert.equal(read(settings), before);
 });
 
 test('refuse conflicts, bulk writes, unconfirmed usage and unknown footer edits', () => {

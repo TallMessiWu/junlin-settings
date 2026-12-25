@@ -2,25 +2,20 @@
   "pi": "1.11.0",
   "packages": {
     "npm:pi-web-access": "0.48.0",
-    "npm:@juicesharp/rpiv-ask-user-question": "2.16.0",
     "npm:@narumitw/pi-usage": "0.71.3",
     "npm:@tmustier/pi-session-recap": "0.6.1",
     "npm:@pi-archimedes/session-name": "2.16.0",
     "git:github.com/TallMessiWu/pi-rex-hook": "0.5.1",
     "git:github.com/TallMessiWu/pi-canvas": "0.1.0",
-    "npm:@tintinweb/pi-subagents": "0.27.0",
-    "npm:pi-background-tasks": "2.8.0",
     "npm:pi-btw": "0.10.1",
-    "npm:pi-goal-x": "0.39.4",
     "npm:pi-cc-extensions": "1.0.27",
-    "npm:@juicesharp/rpiv-todo": "2.16.0",
     "npm:pi-openai-long-context": "0.8.0",
     "npm:pi-codex-compaction": "0.3.2"
   },
   "localExtensions": {
     "titlebar-spinner.ts": "Pi examples/extensions/titlebar-spinner.ts"
   },
-  "projectOnly": ["npm:pi-wechat-assistant", "npm:pi-memory", "npm:pi-background-tasks"],
+  "projectOnly": ["npm:pi-wechat-assistant", "npm:pi-memory"],
   "globalSkills": {
     "https://github.com/ChromeDevTools/chrome-devtools-mcp": ["a11y-debugging", "chrome-devtools", "cookie-debugging", "debug-optimize-lcp", "memory-leak-debugging", "troubleshooting"],
     "https://github.com/GoogleChrome/modern-web-guidance": ["chrome-extensions", "modern-web-guidance"],
@@ -30,7 +25,6 @@
     "private:ask-owner": ["code-like-me", "write-like-me"]
   },
   "packageSkills": {
-    "npm:@tintinweb/pi-subagents": ["workflow-authoring"],
     "npm:pi-btw": ["btw"]
   }
 }

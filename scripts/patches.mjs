@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import inventory from '../inventory.json' with { type:'json' };
-import { agent, inspect } from '../rpiv-sync.mjs';
+import { agent, inspect } from './config-fs.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -121,7 +121,6 @@ function install(pkg, candidate) {
 // A release note is a reason to stop, never proof of equivalence.
 const signals = {
   name: /terminal title|early nam|before_agent_start|skill expan|终端标题|后台命名/i,
-  todo: /scroll.{0,65}(overlay|todo|hid)|(?:overlay|todo).{0,65}scroll/i,
   compact: /standalone compaction|one.shot compaction|server-compaction (now|next)/i,
   footer: /token rate|TTFT|live.{0,20}(avg|average)|cache hit|context pric|footer.{0,40}(color|colour)|速率|命中率|阶梯计价|状态栏.{0,16}配色/i,
 };

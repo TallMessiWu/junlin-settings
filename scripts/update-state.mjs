@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
-import { agent, inspect } from '../rpiv-sync.mjs';
+import { agent, inspect } from './config-fs.mjs';
 import { specs } from './patches.mjs';
 
 const file = join(agent, '.junlin-piup.json');

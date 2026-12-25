@@ -1,6 +1,6 @@
 ---
 name: junlin-check-patches
-description: 升级后复核 Pi 补丁、原生精简设置、工具扩展和缓存兼容性，判断能否退休或安全恢复。
+description: 升级后复核 Pi 补丁和宿主兼容性，判断能否退休或安全恢复。
 disable-model-invocation: true
 ---
 
@@ -14,12 +14,7 @@ disable-model-invocation: true
 3. 对照以下行为逐项检查，尤其注意部分替代。发现原生实现时**立刻告诉我**是哪一个版本、证据、还需开启什么设置、可以停用哪部分，先不要重打该部分。一次升级逐项报告，不要只说“无冲突”。
    - `footer`：对照 `test.mjs` 的速率、配色、含缓存的实际输入、分档和压缩阈值测试。验证换模型或压缩后不沿用旧值。用 `footer-lifecycle.test.mjs` 和真实 Pi 加载器复核重载后的旧帧、定时器和新实例。
    - `name`：首条输入后台命名、Skill 展开及参数、终端标题恢复（含 Windows Terminal）。
-   - `todo`：用 `todo-overlay.test.mjs` 验证组件能注册、全屏上滚隐藏、回底恢复、解绑、非全屏和禁用。不要只测私有方法。
    - `compact`：同时核对常规阈值查询和手动压缩。OpenAI 走独立压缩，Codex OAuth 走 SSE 触发；两边都测 now、next、用量、工具续接和失败不切凭据不重试。运行 `sh scripts/test-codex.sh`，不要用真实付费请求测试。
-   - `agent`、`workflow`：检查原生 compact/skill 选项、Agent 参数和委派能力、Workflow 授权提示、配套 Skill 和 read。不要为测试直接启动工作流。
-   - `todo`、`ask` 的 guidance：对比上游新旧默认规则和本机覆盖字段，找出被自定义规则遮住的新约束；核对失败状态、依赖、预览和选项限制。不要把 UI 补丁通过当作指导规则兼容。
-   - `fusion`、`goal`：对照 `fusion.md`、`goal.md` 和 `node sync.mjs fusion goal`。核实原包过滤、单一包装入口、加载顺序、共享文件和部署代码；检查 Fusion 激活与结果通道、Goal 状态接口、草稿和恢复、撤权及不兼容回退。对照旧入口，不自动接管手动副本。
-   - 缓存：按 `context-acceptance.md` 和 README 检查普通轮次、延迟/重复/交错激活、压缩后复用和撤权。特别复核 Codex 的工具结果顺序、Pi 增量通知结构和服务端压缩适配器保留的声明。上游改变消息格式时先判断修复是否仍需要；即使离线前缀一样，也不能声称线上命中。未经单独授权不发模型请求。
 4. 原生完全替代：建议改用原生功能，已安装的旧补丁如需移除，先确认。部分替代：只建议保留差异。先确认退休或移植范围。用旧原版、旧定制和新原版做三方比较，只在临时目录试修。从新原版生成单份最小 diff，更新清单、行为测试和必要说明。用第二份新原版验证正向、反向、重复执行和行为，核实 `piup.test.mjs` 的发布包用例确实运行。不要只改版本号、哈希或删除补丁文件。
-5. 对仍需要、来源和启用意图明确、版本与校验都通过的补丁，按需运行 `node plugins.mjs --apply <name|todo|compact>` 或 `node sync.mjs --apply footer`。仅 `original` 不证明这台机器之前启用了补丁。不清楚、遇到未知本地修改、冲突或新版本时，先给出最小方案并询问，不强制覆盖，不擅自降级、卸载或推送。
+5. 对仍需要、来源和启用意图明确、版本与校验都通过的补丁，按需运行 `node plugins.mjs --apply <name|compact>` 或 `node sync.mjs --apply footer`。仅 `original` 不证明这台机器之前启用了补丁。不清楚、遇到未知本地修改、冲突或新版本时，先给出最小方案并询问，不强制覆盖，不擅自降级、卸载或推送。
 6. 配置与本地扩展不属于源码补丁；仅需重新同步时转到 `../junlin-sync-settings/SKILL.md`，不把 `piup` 当部署器。重跑只读检查及 `node --test test.mjs *.test.mjs`，按 README 补齐可用夹具，注明跳过项。提示用户有未完成记录时下次 `piup` 只复核和恢复。报告已原生替代、已保留/恢复、待确认、未验证项和是否需要 `/reload` 或重启。不要把源码检查、哈希一致说成实际交互验证。
