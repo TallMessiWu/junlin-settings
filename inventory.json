@@ -10,7 +10,8 @@
     "npm:pi-btw": "0.10.1",
     "npm:pi-cc-extensions": "1.0.27",
     "npm:pi-openai-long-context": "0.8.0",
-    "npm:pi-codex-compaction": "0.3.2"
+    "npm:pi-codex-compaction": "0.3.2",
+    "npm:@maxiaochao/pi-background-tasks": "0.7.1"
   },
   "localExtensions": {
     "titlebar-spinner.ts": "Pi examples/extensions/titlebar-spinner.ts"
